@@ -4,6 +4,16 @@ All notable changes to Cremona are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Added schema 4 report output with language-aware hotspot signals and `language/tool` tool summaries.
+- Added configurable JavaScript and TypeScript audits with `--language js-ts` and `[tool.cremona.languages]`.
+- Added JS/TS `lizard` hotspots, optional ESLint complexity signals, optional Knip review candidates, and LCOV coverage summaries.
+
+### Changed
+
+- Baselines now use schema 4. Regenerate schema 3 baselines with `cremona scan --update-baseline` after reviewing the new report shape.
+
 ## [0.1.2] - 2026-04-23
 
 ### Added

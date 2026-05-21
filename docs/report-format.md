@@ -57,6 +57,35 @@ This tells you how the current scope changed relative to the committed baseline.
 
 If `has_regressions` is `true`, fix the new pressure or explicitly decide that the baseline should move because debt actually dropped elsewhere.
 
+## `tool_summaries` and tool availability
+
+Schema 4 keys tool summaries by `language/tool`, for example:
+
+- `python/ruff`
+- `python/lizard`
+- `js-ts/lizard`
+- `js-ts/eslint`
+- `js-ts/knip`
+
+Each summary includes `language`, `tool`, `status`, `reason`, and finding counts. Tool status is one of:
+
+- `available`: Cremona ran the tool and parsed its output.
+- `unavailable`: the tool was requested but no configured or local command was found.
+- `disabled`: Cremona skipped the tool because a required project file, such as `package.json`, was missing.
+- `error`: the tool command ran but returned a configuration or runtime error.
+
+The same tool statuses appear in `diagnostics.tools` and in the Markdown `Tool availability` section.
+
+## Language fields
+
+Hotspots, hotspot signals, and JS/TS dead-code candidates include `language`. Python records use `python`; JavaScript and TypeScript records use `js-ts`.
+
+Baseline schema 4 is not comparable with schema 3 baselines. After reviewing the new report shape, regenerate the baseline with:
+
+```bash
+cremona scan --update-baseline
+```
+
 ## How to pick the next file
 
 Use this order:

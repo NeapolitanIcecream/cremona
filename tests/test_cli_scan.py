@@ -53,6 +53,14 @@ def unused_helper() -> str:
         + "\n",
         encoding="utf-8",
     )
+    (package_dir / "ignored.ts").write_text(
+        "export const ignored = 1;\n",
+        encoding="utf-8",
+    )
+    (package_dir / "ignored.tsx").write_text(
+        "export function Ignored() { return null; }\n",
+        encoding="utf-8",
+    )
 
     out_dir = tmp_path / "audit-out"
     baseline_path = tmp_path / "baseline.json"
@@ -86,8 +94,17 @@ def unused_helper() -> str:
     assert (out_dir / "raw" / "vulture.txt").exists()
 
     payload = json.loads(report_json.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == 3
+    assert payload["schema_version"] == 4
     assert payload["scope"]["file_count"] == 2
+    assert set(payload["scope"]["files"]) == {
+        "fixture_pkg/__init__.py",
+        "fixture_pkg/hotspot.py",
+    }
+    assert payload["tool_summaries"]["python/ruff"]["status"] == "available"
+    assert payload["tool_summaries"]["python/lizard"]["status"] == "available"
+    assert all(
+        item["language"] == "python" for item in payload["diagnostics"]["tools"]
+    )
     assert set(payload) >= {
         "schema_version",
         "generated_at",
@@ -202,6 +219,52 @@ baseline = "quality/refactor-baseline.json"
     assert baseline["baseline_diff"]["has_regressions"] is False
 
 
+def test_refactor_audit_cli_language_override_replaces_repo_config(
+    tmp_path: Path,
+) -> None:
+    fixture_root = tmp_path / "fixture_project"
+    fixture_root.mkdir()
+    source_dir = fixture_root / "src"
+    source_dir.mkdir()
+    (source_dir / "hotspot.py").write_text("def example() -> int:\n    return 1\n", encoding="utf-8")
+    (source_dir / "ignored.ts").write_text("export const ignored = 1;\n", encoding="utf-8")
+    (fixture_root / "pyproject.toml").write_text(
+        """
+[tool.cremona]
+targets = ["src"]
+
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "audit-out"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "cremona.cli",
+            "scan",
+            "--language",
+            "python",
+            "--out-dir",
+            str(out_dir),
+        ],
+        cwd=fixture_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+
+    report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert report["scope"]["files"] == ["src/hotspot.py"]
+    assert report["tool_summaries"]["python/ruff"]["status"] == "available"
+
+
 
 def test_refactor_audit_cli_rejects_legacy_baseline_schema(tmp_path: Path) -> None:
     fixture_root = tmp_path / "fixture_project"
@@ -255,7 +318,7 @@ targets = ["src"]
     baseline_path = fixture_root / "quality" / "refactor-baseline.json"
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
     baseline_path.write_text(
-        json.dumps({"schema_version": 2, "hotspots": [], "dead_code_candidates": []}),
+        json.dumps({"schema_version": 3, "hotspots": [], "dead_code_candidates": []}),
         encoding="utf-8",
     )
 
@@ -356,7 +419,7 @@ baseline = "quality/refactor-baseline.json"
     assert result.returncode == 0, result.stderr or result.stdout
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-    assert baseline["schema_version"] == 3
+    assert baseline["schema_version"] == 4
     assert baseline["baseline_diff"]["baseline_available"] is False
 
 

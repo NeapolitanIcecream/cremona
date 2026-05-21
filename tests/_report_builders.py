@@ -83,26 +83,63 @@ def make_history_summary(**overrides: Any) -> dict[str, Any]:
 
 def make_tool_summaries(**overrides: Any) -> dict[str, Any]:
     payload = {
-        "ruff": {"findings_total": 0, "warning": 0, "high": 0, "critical": 0},
-        "lizard": {"findings_total": 0, "warning": 0, "high": 0, "critical": 0},
-        "complexipy": {
+        "python/ruff": {
+            "language": "python",
+            "tool": "ruff",
+            "status": "available",
+            "reason": "",
             "findings_total": 0,
             "warning": 0,
             "high": 0,
             "critical": 0,
         },
-        "vulture": {
+        "python/lizard": {
+            "language": "python",
+            "tool": "lizard",
+            "status": "available",
+            "reason": "",
+            "findings_total": 0,
+            "warning": 0,
+            "high": 0,
+            "critical": 0,
+        },
+        "python/complexipy": {
+            "language": "python",
+            "tool": "complexipy",
+            "status": "available",
+            "reason": "",
+            "findings_total": 0,
+            "warning": 0,
+            "high": 0,
+            "critical": 0,
+        },
+        "python/vulture": {
+            "language": "python",
+            "tool": "vulture",
+            "status": "available",
+            "reason": "",
             "findings_total": 0,
             "review_candidate": 0,
             "high_confidence_candidate": 0,
         },
     }
-    payload.update(overrides)
+    legacy_keys = {
+        "ruff": "python/ruff",
+        "lizard": "python/lizard",
+        "complexipy": "python/complexipy",
+        "vulture": "python/vulture",
+    }
+    for key, value in overrides.items():
+        payload[legacy_keys.get(key, key)] = {
+            **payload.get(legacy_keys.get(key, key), {}),
+            **value,
+        }
     return payload
 
 
 def make_signal(**overrides: Any) -> dict[str, Any]:
     payload = {
+        "language": "python",
         "tool": "ruff",
         "severity": "warning",
         "symbol": "branchy",
@@ -117,12 +154,13 @@ def make_signal(**overrides: Any) -> dict[str, Any]:
 def make_hotspot(**overrides: Any) -> dict[str, Any]:
     payload = {
         "id": "pkg/example.py::branchy",
+        "language": "python",
         "file": "pkg/example.py",
         "symbol": "branchy",
         "classification": "monitor",
         "subsystem": "other",
-        "tools": ["ruff"],
-        "metrics": {"ruff": {"complexity": 12}},
+        "tools": ["python/ruff"],
+        "metrics": {"python/ruff": {"complexity": 12}},
         "signals": [],
     }
     payload.update(overrides)
@@ -139,6 +177,8 @@ def make_hotspot(**overrides: Any) -> dict[str, Any]:
 def make_dead_code_candidate(**overrides: Any) -> dict[str, Any]:
     payload = {
         "id": "pkg/example.py::function::unused_helper",
+        "language": "python",
+        "tool": "vulture",
         "file": "pkg/example.py",
         "line": 30,
         "symbol": "unused_helper",
@@ -213,7 +253,7 @@ def make_report(**overrides: Any) -> dict[str, Any]:
         "recommended_queue": [],
         "recommended_refactor_queue": [],
         "scope": make_scope(),
-        "schema_version": 3,
+        "schema_version": 4,
         "generated_at": "2026-04-02T00:00:00+00:00",
     }
     payload.update(overrides)

@@ -34,7 +34,7 @@ This workflow:
 - checks out the target repository with full history
 - installs Python and `uv`
 - runs your setup and test commands
-- runs `uvx cremona scan`
+- runs the scanner command, which defaults to `uvx cremona scan`
 - writes a short GitHub step summary
 - uploads the full report directory as an artifact
 
@@ -60,6 +60,7 @@ Use [ci-gate.md](ci-gate.md) instead when you want full control over every step 
 | `test-command` | `uv run coverage run -m pytest -q` | Command that produces coverage data |
 | `coverage-json-command` | `uv run coverage json -o coverage.json` | Command that writes the coverage JSON file |
 | `coverage-json-path` | `coverage.json` | Path passed to `--coverage-json` |
+| `scan-command` | `uvx cremona scan` | Command used to invoke the scanner |
 | `baseline-path` | `quality/refactor-baseline.json` | Path passed to `--baseline` |
 | `out-dir` | `output/refactor-audit` | Directory where the report is written |
 | `extra-scan-args` | empty | Extra arguments forwarded to `cremona scan` |
@@ -124,6 +125,9 @@ jobs:
 ## Notes
 
 - Keep `quality/refactor-baseline.json` in version control.
-- Use `extra-scan-args` when you need flags such as `--profile`.
+- Most repositories can leave `scan-command` unset. The default uses `uvx cremona scan`, so callers run the published package.
+- Cremona's own reusable workflow self-test sets `scan-command: uv run cremona scan` so pull requests test the checked-out source.
+- Use `extra-scan-args` when you need flags such as `--profile` or `--language js-ts`.
+- If you want ESLint or Knip results for JS/TS, install Node dependencies in `setup-command` before the scan. Cremona does not install them for you.
 - The summary is intentionally short. Reviewers can open the uploaded artifact for the full Markdown and JSON reports.
 - The sticky PR comment is also intentionally short. It links reviewers back to the artifact and workflow summary for the full report.

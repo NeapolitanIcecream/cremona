@@ -3,27 +3,19 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
-import tempfile
 import time
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
+from ..languages import LanguageScope, build_language_registry
+from ..languages.js_ts import JsTsAuditAdapter
+from ..languages.python import PythonAuditAdapter
 from ..profiles import Profile, get_profile
-from ..python_tools.engine import (
-    ScopeLookup,
-    collect_python_files,
-    optional_int,
-    parse_complexipy_findings,
-    parse_lizard_findings,
-    parse_ruff_findings,
-    parse_vulture_candidates,
-    relative_path,
-    run_command,
-)
+from ..python_tools.engine import optional_int, relative_path, run_command
 from . import routing as _routing
 from .config import load_audit_config
 from .history import (
@@ -48,10 +40,13 @@ from .models import (
     AuditConfig,
     AuditScopeState,
     AuditToolRunResult,
+    CoverageSource,
     HotspotSignal,
+    LanguagesConfig,
     RefactorAuditRunRequest,
     ScanReport,
     ScanRequest,
+    ToolAvailability,
     _AuditReportContext,
 )
 from .reporting import (
@@ -81,6 +76,15 @@ QUEUE_ORDER = _routing.QUEUE_ORDER
 _ACTIVE_PROFILE = _routing.get_active_profile()
 
 
+def _language_registry(config: AuditConfig):
+    return build_language_registry(
+        [
+            PythonAuditAdapter(),
+            JsTsAuditAdapter(default_extensions=config.js_ts.extensions),
+        ]
+    )
+
+
 @dataclass(frozen=True)
 class _AuditExecutionResult:
     report: dict[str, Any]
@@ -98,7 +102,15 @@ _AUDIT_TIMING_PHASES = (
     "repo_verdict",
     "report_assembly",
 )
-_AUDIT_TIMING_TOOLS = ("ruff", "lizard", "complexipy", "vulture")
+_AUDIT_TIMING_TOOLS = (
+    "ruff",
+    "lizard",
+    "complexipy",
+    "vulture",
+    "js-ts/lizard",
+    "js-ts/eslint",
+    "js-ts/knip",
+)
 
 
 @dataclass
@@ -207,6 +219,10 @@ def _has_critical_complexity_signal(
     return False
 
 
+def _tool_key(language: str, tool: str) -> str:
+    return f"{language}/{tool}"
+
+
 def _classify_hotspot(values: list[HotspotSignal], *, config: AuditConfig) -> str:
     distinct_warning_plus = {
         signal.tool for signal in values if SEVERITY_RANK[signal.severity] >= 1
@@ -231,15 +247,17 @@ def _classify_hotspot(values: list[HotspotSignal], *, config: AuditConfig) -> st
 def _hotspot_metrics_by_tool(values: list[HotspotSignal]) -> dict[str, dict[str, int]]:
     metrics_by_tool: dict[str, dict[str, int]] = {}
     for signal in values:
-        existing = metrics_by_tool.setdefault(signal.tool, {})
+        existing = metrics_by_tool.setdefault(_tool_key(signal.language, signal.tool), {})
         for key, value in signal.metrics.items():
-            existing[key] = max(existing.get(key, value), value)
+            metric_value = int(value)
+            existing[key] = max(existing.get(key, metric_value), metric_value)
     return metrics_by_tool
 
 
 def _hotspot_signal_payload(values: list[HotspotSignal]) -> list[dict[str, Any]]:
     return [
         {
+            "language": signal.language,
             "tool": signal.tool,
             "severity": signal.severity,
             "symbol": signal.symbol,
@@ -267,13 +285,14 @@ def _aggregate_hotspot_record(
     line_candidates = [signal.line for signal in values if signal.line is not None]
     return {
         "id": hotspot_id,
+        "language": values[0].language,
         "file": values[0].file,
         "symbol": max((signal.symbol for signal in values), key=len),
         "line": min(line_candidates) if line_candidates else None,
         "classification": _classify_hotspot(values, config=config),
         "subsystem": infer_subsystem(values[0].file),
         "tool_count": len({signal.tool for signal in values}),
-        "tools": sorted({signal.tool for signal in values}),
+        "tools": sorted({_tool_key(signal.language, signal.tool) for signal in values}),
         "metrics": _hotspot_metrics_by_tool(values),
         "signals": _hotspot_signal_payload(values),
     }
@@ -286,7 +305,7 @@ def aggregate_hotspots(
 ) -> list[dict[str, Any]]:
     grouped: dict[str, list[HotspotSignal]] = defaultdict(list)
     for signal in signals:
-        grouped[signal.symbol_key].append(signal)
+        grouped[signal.hotspot_key].append(signal)
 
     hotspots = [
         _aggregate_hotspot_record(
@@ -348,21 +367,104 @@ def _coverage_summary_from_entry(entry: dict[str, Any]) -> dict[str, Any] | None
     return None
 
 
+def _coverage_source_payload(
+    *,
+    source: CoverageSource,
+    status: str,
+    matched_file_count: int,
+    reason: str = "",
+) -> dict[str, Any]:
+    return {
+        "kind": source.kind,
+        "path": str(source.path),
+        "language": source.language,
+        "status": status,
+        "matched_file_count": matched_file_count,
+        "reason": reason,
+    }
+
+
+def _source_from_coverage_json(coverage_json: Path | None) -> tuple[CoverageSource, ...]:
+    if coverage_json is None:
+        return ()
+    return (CoverageSource(kind="coveragepy-json", path=coverage_json),)
+
+
 def load_coverage_summary(
     *,
     coverage_json: Path | None,
     repo_root: Path,
     tracked_files: Iterable[str],
+    sources: tuple[CoverageSource, ...] = (),
 ) -> dict[str, Any]:
     tracked_file_set = set(tracked_files)
     files = _initial_coverage_files(tracked_file_set)
-    coverage_files = _load_coverage_files_payload(coverage_json)
-    if coverage_files is None:
+    all_sources = _source_from_coverage_json(coverage_json) + sources
+    if not all_sources:
         return {
             "status": "unavailable",
             "files": files,
+            "sources": [],
         }
-    for file_name in sorted(tracked_file_set):
+    source_payloads: list[dict[str, Any]] = []
+    any_available = False
+    for source in all_sources:
+        parsed = _load_coverage_source(
+            source=source,
+            repo_root=repo_root,
+            tracked_files=tracked_file_set,
+        )
+        source_payloads.append(parsed["source"])
+        if parsed["source"]["status"] != "available":
+            continue
+        any_available = True
+        for file_name, summary in parsed["files"].items():
+            files[file_name] = _merge_coverage_entry(files[file_name], summary)
+    return {
+        "status": "available" if any_available else "unavailable",
+        "files": files,
+        "sources": source_payloads,
+    }
+
+
+def _load_coverage_source(
+    *,
+    source: CoverageSource,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, Any]:
+    if source.kind == "coveragepy-json":
+        return _load_coveragepy_source(
+            source=source,
+            repo_root=repo_root,
+            tracked_files=tracked_files,
+        )
+    return _load_lcov_source(
+        source=source,
+        repo_root=repo_root,
+        tracked_files=tracked_files,
+    )
+
+
+def _load_coveragepy_source(
+    *,
+    source: CoverageSource,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, Any]:
+    coverage_files = _load_coverage_files_payload(source.path)
+    if coverage_files is None:
+        return {
+            "source": _coverage_source_payload(
+                source=source,
+                status="unavailable",
+                matched_file_count=0,
+                reason="coverage.py JSON file missing or invalid.",
+            ),
+            "files": {},
+        }
+    files: dict[str, dict[str, Any]] = {}
+    for file_name in sorted(tracked_files):
         entry = _resolve_coverage_entry(
             file_name=file_name,
             repo_root=repo_root,
@@ -375,9 +477,189 @@ def load_coverage_summary(
             continue
         files[file_name] = summary
     return {
-        "status": "available",
+        "source": _coverage_source_payload(
+            source=source,
+            status="available",
+            matched_file_count=len(files),
+        ),
         "files": files,
     }
+
+
+def _load_lcov_source(
+    *,
+    source: CoverageSource,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, Any]:
+    if not source.path.exists():
+        return {
+            "source": _coverage_source_payload(
+                source=source,
+                status="unavailable",
+                matched_file_count=0,
+                reason="LCOV file not found.",
+            ),
+            "files": {},
+        }
+    files = _parse_lcov_file(
+        raw_text=source.path.read_text(encoding="utf-8"),
+        repo_root=repo_root,
+        tracked_files=tracked_files,
+    )
+    return {
+        "source": _coverage_source_payload(
+            source=source,
+            status="available",
+            matched_file_count=len(files),
+        ),
+        "files": files,
+    }
+
+
+def _merge_coverage_entry(
+    existing: dict[str, Any],
+    incoming: dict[str, Any],
+) -> dict[str, Any]:
+    if existing.get("mode") == "branch" and incoming.get("mode") != "branch":
+        return existing
+    if existing.get("mode") == "unknown":
+        return incoming
+    return incoming
+
+
+def _parse_lcov_file(
+    *,
+    raw_text: str,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, dict[str, Any]]:
+    files: dict[str, dict[str, Any]] = {}
+    current_path: str | None = None
+    line_hits: list[int] = []
+    total_lines: int | None = None
+    hit_lines: int | None = None
+    total_branches: int | None = None
+    hit_branches: int | None = None
+
+    def finish_record() -> None:
+        nonlocal current_path
+        nonlocal line_hits
+        nonlocal total_lines
+        nonlocal hit_lines
+        nonlocal total_branches
+        nonlocal hit_branches
+        if current_path is None:
+            return
+        rel_path = _resolve_coverage_file_path(
+            current_path,
+            repo_root=repo_root,
+            tracked_files=tracked_files,
+        )
+        if rel_path is not None:
+            summary = _coverage_summary_from_lcov_counts(
+                line_hits=line_hits,
+                total_lines=total_lines,
+                hit_lines=hit_lines,
+                total_branches=total_branches,
+                hit_branches=hit_branches,
+            )
+            if summary is not None:
+                files[rel_path] = summary
+        current_path = None
+        line_hits = []
+        total_lines = None
+        hit_lines = None
+        total_branches = None
+        hit_branches = None
+
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("SF:"):
+            finish_record()
+            current_path = line.removeprefix("SF:")
+            continue
+        if line.startswith("DA:"):
+            parts = line.removeprefix("DA:").split(",", 1)
+            if len(parts) == 2:
+                hit_count = optional_int(parts[1])
+                if hit_count is not None:
+                    line_hits.append(hit_count)
+            continue
+        if line.startswith("LF:"):
+            total_lines = optional_int(line.removeprefix("LF:"))
+            continue
+        if line.startswith("LH:"):
+            hit_lines = optional_int(line.removeprefix("LH:"))
+            continue
+        if line.startswith("BRF:"):
+            total_branches = optional_int(line.removeprefix("BRF:"))
+            continue
+        if line.startswith("BRH:"):
+            hit_branches = optional_int(line.removeprefix("BRH:"))
+            continue
+        if line == "end_of_record":
+            finish_record()
+    finish_record()
+    return files
+
+
+def _coverage_summary_from_lcov_counts(
+    *,
+    line_hits: list[int],
+    total_lines: int | None,
+    hit_lines: int | None,
+    total_branches: int | None,
+    hit_branches: int | None,
+) -> dict[str, Any] | None:
+    if total_branches is not None and hit_branches is not None and total_branches > 0:
+        return {
+            "mode": "branch",
+            "fraction": round(hit_branches / total_branches, 4),
+        }
+    if total_lines is None and line_hits:
+        total_lines = len(line_hits)
+    if hit_lines is None and line_hits:
+        hit_lines = sum(1 for hit_count in line_hits if hit_count > 0)
+    if total_lines is not None and hit_lines is not None and total_lines > 0:
+        return {
+            "mode": "line",
+            "fraction": round(hit_lines / total_lines, 4),
+        }
+    return None
+
+
+def _resolve_coverage_file_path(
+    reported: str,
+    *,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> str | None:
+    reported_path = Path(reported)
+    candidates: list[str] = []
+    if reported_path.is_absolute():
+        candidates.append(relative_path(reported_path, repo_root))
+    else:
+        candidates.append(reported_path.as_posix())
+        candidates.append(relative_path(repo_root / reported_path, repo_root))
+    for candidate in candidates:
+        if candidate in tracked_files:
+            return candidate
+    parts = reported_path.parts
+    if parts:
+        suffix_matches = [
+            file_name
+            for file_name in tracked_files
+            if Path(file_name).parts[-len(parts) :] == parts
+        ]
+        if len(suffix_matches) == 1:
+            return suffix_matches[0]
+    basename_matches = [
+        file_name for file_name in tracked_files if Path(file_name).name == reported_path.name
+    ]
+    if len(basename_matches) == 1:
+        return basename_matches[0]
+    return None
 
 def _coerce_refactor_audit_run_request(
     *,
@@ -405,22 +687,57 @@ def _coerce_refactor_audit_run_request(
 
 
 def _prepare_audit_scope(request: RefactorAuditRunRequest) -> AuditScopeState:
-    files = collect_python_files(
-        repo_root=request.config.repo_root,
-        targets=request.scope_targets,
-        exclude_patterns=request.config.exclude,
-    )
-    default_scope_files = collect_python_files(
-        repo_root=request.config.repo_root,
-        targets=list(request.config.targets),
-        exclude_patterns=request.config.exclude,
-    )
+    adapters = _language_registry(request.config).resolve(request.config.languages.enabled)
+    files: list[Path] = []
+    default_scope_files: list[Path] = []
+    language_scopes: list[LanguageScope] = []
+    first_lookup: Any = None
+    for adapter in adapters:
+        language_files = adapter.collect_files(
+            repo_root=request.config.repo_root,
+            targets=request.scope_targets,
+            exclude_patterns=request.config.exclude,
+        )
+        language_default_files = adapter.collect_files(
+            repo_root=request.config.repo_root,
+            targets=list(request.config.targets),
+            exclude_patterns=request.config.exclude,
+        )
+        if not language_files:
+            continue
+        lookup = adapter.build_lookup(
+            repo_root=request.config.repo_root,
+            files=language_files,
+        )
+        current_language_files = [
+            relative_path(path, request.config.repo_root) for path in language_files
+        ]
+        default_language_file_set = {
+            relative_path(path, request.config.repo_root)
+            for path in language_default_files
+        }
+        language_scopes.append(
+            LanguageScope(
+                language=adapter.language,
+                files=language_files,
+                current_scope_files=current_language_files,
+                default_scope_files=tuple(sorted(default_language_file_set)),
+                is_partial_scope=set(current_language_files)
+                != default_language_file_set,
+                lookup=lookup,
+            )
+        )
+        if first_lookup is None:
+            first_lookup = lookup
+        files.extend(language_files)
+        default_scope_files.extend(language_default_files)
     if not files:
-        raise RuntimeError("No Python files matched the requested scope.")
-    lookup = ScopeLookup.from_files(
-        repo_root=request.config.repo_root,
-        files=files,
-        ignored_decorators=_routing.get_active_profile().dead_code_ignored_decorators,
+        enabled = ", ".join(request.config.languages.enabled)
+        raise RuntimeError(f"No files matched the requested scope for: {enabled}.")
+    files = sorted(files, key=lambda path: relative_path(path, request.config.repo_root))
+    default_scope_files = sorted(
+        default_scope_files,
+        key=lambda path: relative_path(path, request.config.repo_root),
     )
     request.out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = request.out_dir / "raw"
@@ -436,8 +753,9 @@ def _prepare_audit_scope(request: RefactorAuditRunRequest) -> AuditScopeState:
         current_scope_files=current_scope_files,
         default_scope_files=tuple(sorted(full_scope_file_set)),
         is_partial_scope=set(current_scope_files) != full_scope_file_set,
-        lookup=lookup,
+        lookup=first_lookup,
         raw_dir=raw_dir,
+        language_scopes=tuple(language_scopes),
     )
 
 
@@ -455,167 +773,40 @@ def _history_collection_inputs(
     return list(dict.fromkeys(targets)), tuple(sorted(tracked_files))
 
 
-def _run_ruff_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[HotspotSignal]:
-    completed = run_command(
-        [
-            "ruff",
-            "check",
-            *file_args,
-            "--select",
-            "C90",
-            "--output-format",
-            "json",
-        ],
-        cwd=config.repo_root,
-        allowed_returncodes={0, 1},
-    )
-    raw_path = raw_dir / "ruff.json"
-    raw_path.write_text(completed.stdout or "[]", encoding="utf-8")
-    return parse_ruff_findings(
-        raw_text=completed.stdout,
-        lookup=lookup,
-        config=config,
-    )
-
-
-def _run_lizard_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[HotspotSignal]:
-    completed = run_command(
-        ["lizard", *file_args, "-l", "python", "--csv"],
-        cwd=config.repo_root,
-        allowed_returncodes={0, 1},
-    )
-    raw_path = raw_dir / "lizard.csv"
-    raw_path.write_text(completed.stdout, encoding="utf-8")
-    return parse_lizard_findings(
-        raw_text=completed.stdout,
-        lookup=lookup,
-        config=config,
-    )
-
-
-def _run_complexipy_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[HotspotSignal]:
-    raw_path = raw_dir / "complexipy.json"
-    with tempfile.TemporaryDirectory(
-        dir=raw_dir,
-        prefix="complexipy-run-",
-    ) as complexipy_temp_dir:
-        temp_dir_path = Path(complexipy_temp_dir)
-        completed = run_command(
-            [
-                "complexipy",
-                *file_args,
-                "--max-complexity-allowed",
-                str(config.complexipy.warning_min - 1),
-                "--output-format",
-                "json",
-                "--color",
-                "no",
-            ],
-            cwd=temp_dir_path,
-            allowed_returncodes={0, 1},
-        )
-        generated = list(temp_dir_path.glob("*.json"))
-        if not generated:
-            raise RuntimeError(
-                "complexipy did not emit a JSON report. "
-                + (completed.stderr.strip() or completed.stdout.strip())
-            )
-        latest = max(generated, key=lambda path: path.stat().st_mtime_ns)
-        raw_path.write_text(
-            latest.read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
-    return parse_complexipy_findings(
-        raw_text=raw_path.read_text(encoding="utf-8"),
-        lookup=lookup,
-        config=config,
-    )
-
-
-def _run_vulture_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[dict[str, Any]]:
-    completed = run_command(
-        [
-            "vulture",
-            *file_args,
-            "--min-confidence",
-            str(config.vulture.review_candidate_min),
-        ],
-        cwd=config.repo_root,
-        allowed_returncodes={0, 3},
-    )
-    raw_path = raw_dir / "vulture.txt"
-    raw_path.write_text(completed.stdout, encoding="utf-8")
-    return parse_vulture_candidates(
-        raw_text=completed.stdout,
-        lookup=lookup,
-        config=config,
-    )
-
-
 def _run_audit_tools(
     scope_state: AuditScopeState,
     request: RefactorAuditRunRequest,
     *,
     timings: _TimingDiagnostics | None = None,
 ) -> AuditToolRunResult:
-    file_args = [str(path) for path in scope_state.files]
-    with _track_tool(timings, "ruff"):
-        ruff_signals = _run_ruff_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
+    registry = _language_registry(request.config)
+    hotspot_signals: list[HotspotSignal] = []
+    dead_code_candidates: list[dict[str, Any]] = []
+    availability: list[ToolAvailability] = []
+    language_scopes = scope_state.language_scopes or (
+        LanguageScope(
+            language="python",
+            files=scope_state.files,
+            current_scope_files=scope_state.current_scope_files,
+            default_scope_files=scope_state.default_scope_files,
+            is_partial_scope=scope_state.is_partial_scope,
             lookup=scope_state.lookup,
-            config=request.config,
+        ),
+    )
+    for language_scope in language_scopes:
+        adapter = registry.get(language_scope.language)
+        result = adapter.run_tools(
+            scope=language_scope,
+            request=request,
+            track_tool=lambda tool_name: _track_tool(timings, tool_name),
         )
-    with _track_tool(timings, "lizard"):
-        lizard_signals = _run_lizard_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
-    with _track_tool(timings, "complexipy"):
-        complexipy_signals = _run_complexipy_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
-    with _track_tool(timings, "vulture"):
-        dead_code_candidates = _run_vulture_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
+        hotspot_signals.extend(result.hotspot_signals)
+        dead_code_candidates.extend(result.dead_code_candidates)
+        availability.extend(result.availability)
     return AuditToolRunResult(
-        ruff_signals=ruff_signals,
-        lizard_signals=lizard_signals,
-        complexipy_signals=complexipy_signals,
+        hotspot_signals=hotspot_signals,
         dead_code_candidates=dead_code_candidates,
+        availability=tuple(availability),
     )
 
 
@@ -671,14 +862,13 @@ def _build_hotspots_and_tool_summaries(
     config: AuditConfig,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     hotspots = aggregate_hotspots(
-        tool_run.ruff_signals + tool_run.lizard_signals + tool_run.complexipy_signals,
+        tool_run.hotspot_signals,
         config=config,
     )
     tool_summaries = build_tool_summaries(
-        ruff_signals=tool_run.ruff_signals,
-        lizard_signals=tool_run.lizard_signals,
-        complexipy_signals=tool_run.complexipy_signals,
+        hotspot_signals=tool_run.hotspot_signals,
         dead_code_candidates=tool_run.dead_code_candidates,
+        availability=tool_run.availability,
     )
     return hotspots, tool_summaries
 
@@ -714,10 +904,22 @@ def _build_agent_routing_queue_for_scope(
     dead_code_candidates: list[dict[str, Any]],
     history_summary: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    coverage_sources = (
+        (
+            CoverageSource(
+                kind="lcov",
+                path=request.config.js_ts.lcov_path,
+                language="js-ts",
+            ),
+        )
+        if request.config.js_ts.lcov_path is not None
+        else ()
+    )
     coverage_summary = load_coverage_summary(
         coverage_json=request.coverage_json,
         repo_root=request.config.repo_root,
         tracked_files=scope_state.current_scope_files,
+        sources=coverage_sources,
     )
     routing_index = build_agent_routing_index(
         repo_root=request.config.repo_root,
@@ -821,6 +1023,12 @@ def _write_audit_outputs(*, out_dir: Path, report: dict[str, Any]) -> None:
     (out_dir / "report.md").write_text(render_markdown_report(report), encoding="utf-8")
 
 
+def _tool_availability_payload(
+    availability: tuple[ToolAvailability, ...],
+) -> list[dict[str, Any]]:
+    return [asdict(item) for item in availability]
+
+
 def _maybe_update_baseline(
     *,
     request: RefactorAuditRunRequest,
@@ -876,7 +1084,10 @@ def run_refactor_audit(
             tool_run=tool_run,
             timings=timings,
         )
-        execution.report["diagnostics"] = {"timings": timings.as_payload()}
+        execution.report["diagnostics"] = {
+            "timings": timings.as_payload(),
+            "tools": _tool_availability_payload(tool_run.availability),
+        }
         _write_audit_outputs(out_dir=resolved_request.out_dir, report=execution.report)
         _maybe_update_baseline(
             request=resolved_request,
@@ -915,6 +1126,12 @@ def run_scan(request: ScanRequest) -> ScanReport:
     profile = request.profile or config.profile
     profile_name = profile.name if isinstance(profile, Profile) else str(profile)
     get_profile(profile_name, config.profile_registry)
+    enabled_languages = (
+        request.languages if request.languages is not None else config.languages.enabled
+    )
+    unknown_languages = sorted(set(enabled_languages) - {"python", "js-ts"})
+    if unknown_languages:
+        raise ValueError(f"Unknown audit language: {', '.join(unknown_languages)}")
     resolved_config = AuditConfig(
         repo_root=config.repo_root,
         profile=profile_name,
@@ -929,6 +1146,8 @@ def run_scan(request: ScanRequest) -> ScanReport:
         vulture=config.vulture,
         history=config.history,
         coverage=config.coverage,
+        languages=LanguagesConfig(enabled=tuple(enabled_languages)),
+        js_ts=config.js_ts,
     )
     internal_request = RefactorAuditRunRequest(
         scope_targets=request.scope_targets,
@@ -988,6 +1207,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional coverage.py JSON report for routing risk scoring.",
     )
     parser.add_argument(
+        "--language",
+        action="append",
+        choices=("python", "js-ts"),
+        help=(
+            "Audit language to enable. Repeatable. Defaults to "
+            "tool.cremona.languages.enabled."
+        ),
+    )
+    parser.add_argument(
         "--profile",
         help=(
             "Profile name. Defaults to tool.cremona.profile or generic-python. "
@@ -1026,6 +1254,7 @@ def main(argv: list[str] | None = None) -> int:
             fail_on_regression=bool(args.fail_on_regression),
             lookback_days=lookback_days,
             coverage_json=coverage_json,
+            languages=tuple(args.language) if args.language is not None else None,
             config=config,
             profile=args.profile or config.profile,
         )

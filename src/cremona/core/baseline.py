@@ -216,7 +216,7 @@ def hotspot_new_item_is_regression(
 ) -> bool:
     if item["classification"] != "monitor":
         return True
-    if set(item.get("tools", [])) != {"lizard"}:
+    if {_tool_name(tool) for tool in item.get("tools", [])} != {"lizard"}:
         return True
     return _hotspot_signal_reasons(item, config=config) != {"lizard.nloc"}
 
@@ -240,16 +240,16 @@ def hotspot_regression_reasons(
         ("lizard", "nloc"),
         ("lizard", "parameter_count"),
     ):
-        old_rank = _hotspot_metric_severity_rank(
+        old_rank = _hotspot_metric_severity_rank_for_sources(
+            metrics=previous_metrics,
             tool_name=tool_name,
             metric_name=metric_name,
-            value=int(previous_metrics.get(tool_name, {}).get(metric_name, 0)),
             config=config,
         )
-        new_rank = _hotspot_metric_severity_rank(
+        new_rank = _hotspot_metric_severity_rank_for_sources(
+            metrics=current_metrics,
             tool_name=tool_name,
             metric_name=metric_name,
-            value=int(current_metrics.get(tool_name, {}).get(metric_name, 0)),
             config=config,
         )
         if new_rank > old_rank:
@@ -270,16 +270,42 @@ def _hotspot_signal_reasons(item: dict[str, Any], *, config: AuditConfig) -> set
         ("lizard", "nloc"),
         ("lizard", "parameter_count"),
     ):
-        metric_values = metrics.get(tool_name, {})
-        rank = _hotspot_metric_severity_rank(
+        rank = _hotspot_metric_severity_rank_for_sources(
+            metrics=metrics,
             tool_name=tool_name,
             metric_name=metric_name,
-            value=int(metric_values.get(metric_name, 0)),
             config=config,
         )
         if rank > 0:
             reasons.add(f"{tool_name}.{metric_name}")
     return reasons
+
+
+def _tool_name(tool_key: object) -> str:
+    value = str(tool_key)
+    return value.split("/", 1)[1] if "/" in value else value
+
+
+def _hotspot_metric_severity_rank_for_sources(
+    *,
+    metrics: dict[str, Any],
+    tool_name: str,
+    metric_name: str,
+    config: AuditConfig,
+) -> int:
+    return max(
+        (
+            _hotspot_metric_severity_rank(
+                tool_name=tool_name,
+                metric_name=metric_name,
+                value=int(metric_values.get(metric_name, 0)),
+                config=config,
+            )
+            for source, metric_values in metrics.items()
+            if _tool_name(source) == tool_name and isinstance(metric_values, dict)
+        ),
+        default=0,
+    )
 
 
 def _hotspot_metric_severity_rank(

@@ -4,9 +4,9 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](#install-from-source-for-contributors)
 
-Cremona turns Python structural-debt signals into an agent-ready refactoring queue and CI regression gate.
+Cremona turns Python, JavaScript, and TypeScript structural-debt signals into an agent-ready refactoring queue and CI regression gate. Python is enabled by default.
 
-It combines `ruff` C901, `lizard`, `complexipy`, `vulture`, git history, and optional coverage data so you can answer two questions quickly:
+For Python, it combines `ruff` C901, `lizard`, `complexipy`, and `vulture`. For JavaScript and TypeScript, it uses `lizard` by default and can add ESLint complexity findings, Knip review candidates, and LCOV coverage when those files are configured in the target repository.
 
 - Is structural debt regressing?
 - Which files should be refactored next?
@@ -33,6 +33,28 @@ By default, Cremona writes these files in the target repository:
 - `output/refactor-audit/raw/`
 
 Start with `report.md`. It gives you the repo verdict, the file queue, the top hotspots, and the baseline diff in one pass.
+
+## JavaScript and TypeScript
+
+Python is the default audit language. Enable JS/TS from the CLI:
+
+```bash
+uvx cremona scan /path/to/repo --language python --language js-ts
+```
+
+Or add this to the target repository:
+
+```toml
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+
+[tool.cremona.languages.js_ts]
+eslint_command = "./node_modules/.bin/eslint"
+knip_command = "./node_modules/.bin/knip"
+lcov_path = "coverage/lcov.info"
+```
+
+Cremona does not install Node dependencies. If ESLint or Knip is not configured or not present in `node_modules/.bin`, the scan continues and records the tool as unavailable. Knip findings are review candidates, not automatic delete instructions.
 
 ## Why Cremona
 

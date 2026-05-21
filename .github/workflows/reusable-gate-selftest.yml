@@ -19,5 +19,6 @@ jobs:
       setup-command: uv sync --group dev
       test-command: uv run coverage run -m pytest -q
       coverage-json-command: uv run coverage json -o coverage.json
+      scan-command: uv run cremona scan
       baseline-path: quality/refactor-baseline.json
       comment-on-pr: true

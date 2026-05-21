@@ -30,7 +30,7 @@ def _signal(
     file: str = "pkg/example.py",
     symbol: str = "example",
     severity: Literal["warning", "high", "critical"] = "warning",
-    metrics: dict[str, int] | None = None,
+    metrics: dict[str, int | float] | None = None,
 ) -> audit.HotspotSignal:
     return audit.HotspotSignal(
         tool=tool,
@@ -204,6 +204,23 @@ def test_collect_python_files_collects_files_from_directories_and_file_targets(
     )
 
     assert files == [alpha.resolve(), beta.resolve()]
+
+
+def test_collect_python_files_ignores_js_ts_files(tmp_path: Path) -> None:
+    package_dir = tmp_path / "pkg"
+    package_dir.mkdir()
+    kept = package_dir / "kept.py"
+    kept.write_text("pass\n", encoding="utf-8")
+    for filename in ("ignored.js", "ignored.jsx", "ignored.ts", "ignored.tsx"):
+        (package_dir / filename).write_text("export const value = 1;\n", encoding="utf-8")
+
+    files = audit.collect_python_files(
+        repo_root=tmp_path,
+        targets=["pkg"],
+        exclude_patterns=(),
+    )
+
+    assert files == [kept.resolve()]
 
 
 
@@ -492,6 +509,52 @@ def admin_group() -> None:
     assert candidates == []
 
 
+def test_scope_lookup_preserves_python_symbol_resolution_contract(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "pkg" / "mod.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(
+            [
+                "def outer() -> int:",
+                "    def inner() -> int:",
+                "        return 1",
+                "    return inner()",
+                "",
+                "class Worker:",
+                "    @classmethod",
+                "    def run(cls) -> int:",
+                "        return 2",
+                "",
+                "    @task",
+                "    def queued(self) -> None:",
+                "        return None",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    lookup = audit.ScopeLookup.from_files(
+        repo_root=tmp_path,
+        files=[path],
+        ignored_decorators=frozenset({"task"}),
+    )
+
+    rel_path = "pkg/mod.py"
+    assert lookup.qualified_names_by_path[rel_path] == frozenset(
+        {"outer", "outer.inner", "Worker::run", "Worker::queued"}
+    )
+    assert lookup.qualified_names_by_path_and_line[rel_path] == {
+        1: "outer",
+        2: "outer.inner",
+        8: "Worker::run",
+        12: "Worker::queued",
+    }
+    assert lookup.vulture_ignored_lines_by_path[rel_path] == frozenset({11, 12})
+
+
 
 def test_parse_lizard_findings_keeps_same_leaf_methods_separate(tmp_path: Path) -> None:
     path = tmp_path / "pkg" / "mod.py"
@@ -547,6 +610,12 @@ def test_aggregate_hotspots_marks_single_warning_as_monitor() -> None:
 
     assert len(hotspots) == 1
     assert hotspots[0]["classification"] == "monitor"
+
+
+def test_hotspot_signal_symbol_key_preserves_file_symbol_contract() -> None:
+    signal = _signal(tool="ruff", symbol="branchy function")
+
+    assert signal.symbol_key == "pkg/example.py::branchyfunction"
 
 
 

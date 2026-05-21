@@ -65,6 +65,7 @@ exclude = [
     ".ruff_cache",
     ".pyright",
     "*/__pycache__/*",
+    "tests/fixtures/js_ts_project/tools",
 ]
 out_dir = "output/refactor-audit"
 baseline = "quality/refactor-baseline.json"
@@ -115,6 +116,15 @@ coupling_ignore_commit_file_count = 25
 
 [tool.cremona.coverage]
 coverage_json = ""
+
+[tool.cremona.languages]
+enabled = ["python"]
+
+[tool.cremona.languages.js_ts]
+extensions = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"]
+eslint_command = ""
+knip_command = ""
+lcov_path = ""
 
 [build-system]
 requires = ["uv_build>=0.10.4,<0.12.0"]

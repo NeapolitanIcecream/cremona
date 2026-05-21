@@ -5,35 +5,95 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
-from .models import SEVERITY_RANK, HotspotSignal
+from .models import SEVERITY_RANK, HotspotSignal, ToolAvailability
 from .routing import _routing_pressure
+
+
+def _tool_key(language: str, tool: str) -> str:
+    return f"{language}/{tool}"
+
+
+def _split_tool_key(tool_key: str) -> tuple[str, str]:
+    if "/" not in tool_key:
+        return ("python", tool_key)
+    language, tool = tool_key.split("/", 1)
+    return (language, tool)
 
 
 def build_tool_summaries(
     *,
-    ruff_signals: list[HotspotSignal],
-    lizard_signals: list[HotspotSignal],
-    complexipy_signals: list[HotspotSignal],
+    hotspot_signals: list[HotspotSignal],
     dead_code_candidates: list[dict[str, Any]],
+    availability: tuple[ToolAvailability, ...] = (),
 ) -> dict[str, dict[str, Any]]:
-    return {
-        "ruff": severity_summary(ruff_signals),
-        "lizard": severity_summary(lizard_signals),
-        "complexipy": severity_summary(complexipy_signals),
-        "vulture": {
-            "findings_total": len(dead_code_candidates),
+    summaries: dict[str, dict[str, Any]] = {}
+    for item in availability:
+        summary = {
+            "language": item.language,
+            "tool": item.tool,
+            "status": item.status,
+            "reason": item.reason,
+            "findings_total": 0,
+        }
+        if item.tool in {"vulture", "knip"}:
+            summary.update(
+                {
+                    "review_candidate": 0,
+                    "high_confidence_candidate": 0,
+                }
+            )
+        else:
+            summary.update({"warning": 0, "high": 0, "critical": 0})
+        summaries[_tool_key(item.language, item.tool)] = summary
+    signals_by_tool: dict[str, list[HotspotSignal]] = {}
+    for signal in hotspot_signals:
+        signals_by_tool.setdefault(_tool_key(signal.language, signal.tool), []).append(
+            signal
+        )
+    for tool_key, signals in signals_by_tool.items():
+        language, tool = _split_tool_key(tool_key)
+        summaries[tool_key] = {
+            **summaries.get(
+                tool_key,
+                {
+                    "language": language,
+                    "tool": tool,
+                    "status": "available",
+                    "reason": "",
+                },
+            ),
+            **severity_summary(signals),
+        }
+    dead_code_by_tool: dict[str, list[dict[str, Any]]] = {}
+    for candidate in dead_code_candidates:
+        language = str(candidate.get("language") or "python")
+        tool = str(candidate.get("tool") or "vulture")
+        dead_code_by_tool.setdefault(_tool_key(language, tool), []).append(candidate)
+    for tool_key, candidates in dead_code_by_tool.items():
+        language, tool = _split_tool_key(tool_key)
+        summaries[tool_key] = {
+            **summaries.get(
+                tool_key,
+                {
+                    "language": language,
+                    "tool": tool,
+                    "status": "available",
+                    "reason": "",
+                },
+            ),
+            "findings_total": len(candidates),
             "review_candidate": sum(
                 1
-                for candidate in dead_code_candidates
+                for candidate in candidates
                 if candidate["classification"] == "review_candidate"
             ),
             "high_confidence_candidate": sum(
                 1
-                for candidate in dead_code_candidates
+                for candidate in candidates
                 if candidate["classification"] == "high_confidence_candidate"
             ),
-        },
-    }
+        }
+    return dict(sorted(summaries.items()))
 
 
 def severity_summary(signals: list[HotspotSignal]) -> dict[str, int]:
@@ -59,36 +119,53 @@ def severity_summary_from_levels(levels: Iterable[str]) -> dict[str, int]:
 def build_tool_summaries_from_snapshot(
     *, hotspots: list[dict[str, Any]], dead_code_candidates: list[dict[str, Any]]
 ) -> dict[str, dict[str, Any]]:
-    severities_by_tool: dict[str, list[str]] = {
-        "ruff": [],
-        "lizard": [],
-        "complexipy": [],
-    }
+    severities_by_tool: dict[str, list[str]] = {}
     for hotspot in hotspots:
         for signal in hotspot.get("signals", []):
-            tool = signal.get("tool")
+            tool = str(signal.get("tool") or "")
+            language = str(signal.get("language") or hotspot.get("language") or "python")
             severity = signal.get("severity")
-            if tool in severities_by_tool and isinstance(severity, str):
-                severities_by_tool[tool].append(severity)
+            if tool and isinstance(severity, str):
+                severities_by_tool.setdefault(_tool_key(language, tool), []).append(
+                    severity
+                )
 
-    return {
-        "ruff": severity_summary_from_levels(severities_by_tool["ruff"]),
-        "lizard": severity_summary_from_levels(severities_by_tool["lizard"]),
-        "complexipy": severity_summary_from_levels(severities_by_tool["complexipy"]),
-        "vulture": {
-            "findings_total": len(dead_code_candidates),
+    summaries: dict[str, dict[str, Any]] = {}
+    for tool_key, levels in severities_by_tool.items():
+        language, tool = _split_tool_key(tool_key)
+        summaries[tool_key] = {
+            "language": language,
+            "tool": tool,
+            "status": "available",
+            "reason": "",
+            **severity_summary_from_levels(levels),
+        }
+
+    dead_code_by_tool: dict[str, list[dict[str, Any]]] = {}
+    for candidate in dead_code_candidates:
+        language = str(candidate.get("language") or "python")
+        tool = str(candidate.get("tool") or "vulture")
+        dead_code_by_tool.setdefault(_tool_key(language, tool), []).append(candidate)
+    for tool_key, candidates in dead_code_by_tool.items():
+        language, tool = _split_tool_key(tool_key)
+        summaries[tool_key] = {
+            "language": language,
+            "tool": tool,
+            "status": "available",
+            "reason": "",
+            "findings_total": len(candidates),
             "review_candidate": sum(
                 1
-                for candidate in dead_code_candidates
+                for candidate in candidates
                 if candidate["classification"] == "review_candidate"
             ),
             "high_confidence_candidate": sum(
                 1
-                for candidate in dead_code_candidates
+                for candidate in candidates
                 if candidate["classification"] == "high_confidence_candidate"
             ),
-        },
-    }
+        }
+    return dict(sorted(summaries.items()))
 
 
 def _missing_signals(
@@ -302,24 +379,73 @@ def _render_tool_summary_lines(tool_summaries: dict[str, Any]) -> list[str]:
     lines = [
         "## Tool summaries",
         "",
-        "| Tool | Total | Warning | High | Critical |",
-        "| --- | ---: | ---: | ---: | ---: |",
+        "| Language | Tool | Status | Total | Warning | High | Critical |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: |",
     ]
-    for tool_name in ("ruff", "lizard", "complexipy"):
-        item = tool_summaries[tool_name]
+    for tool_key, item in sorted(tool_summaries.items()):
+        if not {"warning", "high", "critical"} <= set(item):
+            continue
         lines.append(
-            f"| {tool_name} | {item['findings_total']} | {item['warning']} | "
+            f"| {item.get('language', _split_tool_key(tool_key)[0])} | "
+            f"{item.get('tool', _split_tool_key(tool_key)[1])} | "
+            f"{item.get('status', 'available')} | {item['findings_total']} | {item['warning']} | "
             f"{item['high']} | {item['critical']} |"
         )
-    vulture_summary = tool_summaries["vulture"]
-    lines.extend(
-        [
-            "",
-            f"Vulture candidates: {vulture_summary['findings_total']} total, "
-            f"{vulture_summary['high_confidence_candidate']} high-confidence, "
-            f"{vulture_summary['review_candidate']} review candidates.",
+    dead_code_summaries = [
+        item
+        for item in tool_summaries.values()
+        if "review_candidate" in item or "high_confidence_candidate" in item
+    ]
+    for item in sorted(
+        dead_code_summaries,
+        key=lambda value: (str(value.get("language", "")), str(value.get("tool", ""))),
+    ):
+        lines.append(
+            f"| {item.get('language', 'python')} | {item.get('tool', 'vulture')} | "
+            f"{item.get('status', 'available')} | {item['findings_total']} | - | - | - |"
+        )
+    if dead_code_summaries:
+        lines.append("")
+    for item in sorted(
+        dead_code_summaries,
+        key=lambda value: (str(value.get("language", "")), str(value.get("tool", ""))),
+    ):
+        lines.append(
+            f"{item.get('language', 'python')}/{item.get('tool', 'vulture')} candidates: "
+            f"{item['findings_total']} total, "
+            f"{item.get('high_confidence_candidate', 0)} high-confidence, "
+            f"{item.get('review_candidate', 0)} review candidates."
+        )
+    return lines
+
+
+def _render_tool_availability_lines(report: dict[str, Any]) -> list[str]:
+    tools = report.get("diagnostics", {}).get("tools", [])
+    if not tools:
+        tools = [
+            {
+                "language": item.get("language", _split_tool_key(tool_key)[0]),
+                "tool": item.get("tool", _split_tool_key(tool_key)[1]),
+                "status": item.get("status", "available"),
+                "reason": item.get("reason", ""),
+            }
+            for tool_key, item in sorted(report.get("tool_summaries", {}).items())
         ]
-    )
+    lines = [
+        "## Tool availability",
+        "",
+        "| Language | Tool | Status | Reason |",
+        "| --- | --- | --- | --- |",
+    ]
+    if not tools:
+        lines.append("| - | - | unavailable | no tool diagnostics recorded |")
+        return lines
+    for item in tools:
+        reason = str(item.get("reason", "")).replace("|", "\\|") or "-"
+        lines.append(
+            f"| {item.get('language', '-')} | {item.get('tool', '-')} | "
+            f"{item.get('status', 'available')} | {reason} |"
+        )
     return lines
 
 
@@ -436,6 +562,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     lines.extend([""])
     lines.extend(_render_tool_summary_lines(tool_summaries))
     lines.extend([""])
+    lines.extend(_render_tool_availability_lines(report))
+    lines.extend([""])
     lines.extend(
         _render_agent_routing_lines(
             agent_routing_queue=agent_routing_queue,
@@ -467,14 +595,17 @@ def render_markdown_report(report: dict[str, Any]) -> str:
 
 
 def format_tool_metrics(tool_name: str, metrics: dict[str, int]) -> str:
-    if tool_name == "lizard":
+    raw_tool = _split_tool_key(tool_name)[1]
+    if raw_tool == "lizard":
         return (
-            f"CCN={metrics.get('ccn', 0)}, "
+            f"CCN={metrics.get('cyclomatic_complexity', metrics.get('ccn', 0))}, "
             f"NLOC={metrics.get('nloc', 0)}, "
             f"PARAM={metrics.get('parameter_count', 0)}"
         )
-    if tool_name in {"ruff", "complexipy"}:
-        return f"complexity={metrics.get('complexity', 0)}"
+    if raw_tool in {"ruff", "eslint"}:
+        return f"complexity={metrics.get('cyclomatic_complexity', metrics.get('complexity', 0))}"
+    if raw_tool == "complexipy":
+        return f"complexity={metrics.get('cognitive_complexity', metrics.get('complexity', 0))}"
     return ", ".join(f"{key}={value}" for key, value in sorted(metrics.items()))
 
 

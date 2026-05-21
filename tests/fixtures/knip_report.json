@@ -1,0 +1,13 @@
+{
+  "files": ["src/unused.ts"],
+  "issues": [
+    {
+      "file": "src/complex.ts",
+      "exports": [{ "name": "unusedExport", "line": 3, "col": 14, "pos": 42 }],
+      "types": [{ "name": "UnusedType", "line": 7, "col": 13, "pos": 120 }],
+      "enumMembers": [{ "namespace": "Status", "name": "Stale", "line": 11 }],
+      "duplicates": ["Registration", { "name": "default", "line": 15 }],
+      "unknownIssueType": [{ "name": "ignored", "line": 20 }]
+    }
+  ]
+}
