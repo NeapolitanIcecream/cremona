@@ -8,19 +8,15 @@ from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
-import tempfile
 import time
-from typing import Any, Callable, Iterable, Iterator, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping, cast
 
+from ..languages import LanguageScope, build_language_registry
+from ..languages.python import PythonAuditAdapter
 from ..profiles import Profile, get_profile
 from ..python_tools.engine import (
     ScopeLookup,
-    collect_python_files,
     optional_int,
-    parse_complexipy_findings,
-    parse_lizard_findings,
-    parse_ruff_findings,
-    parse_vulture_candidates,
     relative_path,
     run_command,
 )
@@ -79,6 +75,7 @@ DEFAULT_PROFILE = _routing.DEFAULT_PROFILE
 empty_routing_signals = _routing.empty_routing_signals
 QUEUE_ORDER = _routing.QUEUE_ORDER
 _ACTIVE_PROFILE = _routing.get_active_profile()
+_LANGUAGE_REGISTRY = build_language_registry([PythonAuditAdapter()])
 
 
 @dataclass(frozen=True)
@@ -405,22 +402,25 @@ def _coerce_refactor_audit_run_request(
 
 
 def _prepare_audit_scope(request: RefactorAuditRunRequest) -> AuditScopeState:
-    files = collect_python_files(
+    adapter = _LANGUAGE_REGISTRY.get("python")
+    files = adapter.collect_files(
         repo_root=request.config.repo_root,
         targets=request.scope_targets,
         exclude_patterns=request.config.exclude,
     )
-    default_scope_files = collect_python_files(
+    default_scope_files = adapter.collect_files(
         repo_root=request.config.repo_root,
         targets=list(request.config.targets),
         exclude_patterns=request.config.exclude,
     )
     if not files:
         raise RuntimeError("No Python files matched the requested scope.")
-    lookup = ScopeLookup.from_files(
-        repo_root=request.config.repo_root,
-        files=files,
-        ignored_decorators=_routing.get_active_profile().dead_code_ignored_decorators,
+    lookup = cast(
+        ScopeLookup,
+        adapter.build_lookup(
+            repo_root=request.config.repo_root,
+            files=files,
+        ),
     )
     request.out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = request.out_dir / "raw"
@@ -455,167 +455,40 @@ def _history_collection_inputs(
     return list(dict.fromkeys(targets)), tuple(sorted(tracked_files))
 
 
-def _run_ruff_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[HotspotSignal]:
-    completed = run_command(
-        [
-            "ruff",
-            "check",
-            *file_args,
-            "--select",
-            "C90",
-            "--output-format",
-            "json",
-        ],
-        cwd=config.repo_root,
-        allowed_returncodes={0, 1},
-    )
-    raw_path = raw_dir / "ruff.json"
-    raw_path.write_text(completed.stdout or "[]", encoding="utf-8")
-    return parse_ruff_findings(
-        raw_text=completed.stdout,
-        lookup=lookup,
-        config=config,
-    )
-
-
-def _run_lizard_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[HotspotSignal]:
-    completed = run_command(
-        ["lizard", *file_args, "-l", "python", "--csv"],
-        cwd=config.repo_root,
-        allowed_returncodes={0, 1},
-    )
-    raw_path = raw_dir / "lizard.csv"
-    raw_path.write_text(completed.stdout, encoding="utf-8")
-    return parse_lizard_findings(
-        raw_text=completed.stdout,
-        lookup=lookup,
-        config=config,
-    )
-
-
-def _run_complexipy_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[HotspotSignal]:
-    raw_path = raw_dir / "complexipy.json"
-    with tempfile.TemporaryDirectory(
-        dir=raw_dir,
-        prefix="complexipy-run-",
-    ) as complexipy_temp_dir:
-        temp_dir_path = Path(complexipy_temp_dir)
-        completed = run_command(
-            [
-                "complexipy",
-                *file_args,
-                "--max-complexity-allowed",
-                str(config.complexipy.warning_min - 1),
-                "--output-format",
-                "json",
-                "--color",
-                "no",
-            ],
-            cwd=temp_dir_path,
-            allowed_returncodes={0, 1},
-        )
-        generated = list(temp_dir_path.glob("*.json"))
-        if not generated:
-            raise RuntimeError(
-                "complexipy did not emit a JSON report. "
-                + (completed.stderr.strip() or completed.stdout.strip())
-            )
-        latest = max(generated, key=lambda path: path.stat().st_mtime_ns)
-        raw_path.write_text(
-            latest.read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
-    return parse_complexipy_findings(
-        raw_text=raw_path.read_text(encoding="utf-8"),
-        lookup=lookup,
-        config=config,
-    )
-
-
-def _run_vulture_audit(
-    *,
-    file_args: list[str],
-    raw_dir: Path,
-    lookup: ScopeLookup,
-    config: AuditConfig,
-) -> list[dict[str, Any]]:
-    completed = run_command(
-        [
-            "vulture",
-            *file_args,
-            "--min-confidence",
-            str(config.vulture.review_candidate_min),
-        ],
-        cwd=config.repo_root,
-        allowed_returncodes={0, 3},
-    )
-    raw_path = raw_dir / "vulture.txt"
-    raw_path.write_text(completed.stdout, encoding="utf-8")
-    return parse_vulture_candidates(
-        raw_text=completed.stdout,
-        lookup=lookup,
-        config=config,
-    )
-
-
 def _run_audit_tools(
     scope_state: AuditScopeState,
     request: RefactorAuditRunRequest,
     *,
     timings: _TimingDiagnostics | None = None,
 ) -> AuditToolRunResult:
-    file_args = [str(path) for path in scope_state.files]
-    with _track_tool(timings, "ruff"):
-        ruff_signals = _run_ruff_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
-    with _track_tool(timings, "lizard"):
-        lizard_signals = _run_lizard_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
-    with _track_tool(timings, "complexipy"):
-        complexipy_signals = _run_complexipy_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
-    with _track_tool(timings, "vulture"):
-        dead_code_candidates = _run_vulture_audit(
-            file_args=file_args,
-            raw_dir=scope_state.raw_dir,
-            lookup=scope_state.lookup,
-            config=request.config,
-        )
+    adapter = _LANGUAGE_REGISTRY.get("python")
+    language_scope = LanguageScope(
+        language=adapter.language,
+        files=scope_state.files,
+        current_scope_files=scope_state.current_scope_files,
+        default_scope_files=scope_state.default_scope_files,
+        is_partial_scope=scope_state.is_partial_scope,
+        lookup=scope_state.lookup,
+    )
+    result = adapter.run_tools(
+        scope=language_scope,
+        request=request,
+        track_tool=lambda tool_name: _track_tool(timings, tool_name),
+    )
+    ruff_signals = [
+        signal for signal in result.hotspot_signals if signal.tool == "ruff"
+    ]
+    lizard_signals = [
+        signal for signal in result.hotspot_signals if signal.tool == "lizard"
+    ]
+    complexipy_signals = [
+        signal for signal in result.hotspot_signals if signal.tool == "complexipy"
+    ]
     return AuditToolRunResult(
         ruff_signals=ruff_signals,
         lizard_signals=lizard_signals,
         complexipy_signals=complexipy_signals,
-        dead_code_candidates=dead_code_candidates,
+        dead_code_candidates=result.dead_code_candidates,
     )
 
 

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from cremona.core.models import HotspotSignal, RefactorAuditRunRequest
+
+ToolTracker = Callable[[str], AbstractContextManager[None]]
 
 
 @dataclass(frozen=True)
@@ -34,8 +38,11 @@ class LanguageToolResult:
 
 
 class LanguageAuditAdapter(Protocol):
-    language: str
-    default_extensions: tuple[str, ...]
+    @property
+    def language(self) -> str: ...
+
+    @property
+    def default_extensions(self) -> tuple[str, ...]: ...
 
     def collect_files(
         self,
@@ -52,4 +59,5 @@ class LanguageAuditAdapter(Protocol):
         *,
         scope: LanguageScope,
         request: RefactorAuditRunRequest,
+        track_tool: ToolTracker | None = None,
     ) -> LanguageToolResult: ...

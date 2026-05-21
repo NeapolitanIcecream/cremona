@@ -5,6 +5,7 @@ from .base import (
     LanguageScope,
     LanguageToolResult,
     ToolAvailability,
+    ToolTracker,
 )
 from .registry import LanguageRegistry, build_language_registry
 
@@ -14,5 +15,6 @@ __all__ = [
     "LanguageScope",
     "LanguageToolResult",
     "ToolAvailability",
+    "ToolTracker",
     "build_language_registry",
 ]

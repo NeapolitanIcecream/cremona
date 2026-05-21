@@ -8,6 +8,7 @@ import pytest
 from cremona.languages import (
     LanguageScope,
     LanguageToolResult,
+    ToolTracker,
     build_language_registry,
 )
 from cremona.core.models import RefactorAuditRunRequest
@@ -35,6 +36,7 @@ class _FakeAdapter:
         *,
         scope: LanguageScope,
         request: RefactorAuditRunRequest,
+        track_tool: ToolTracker | None = None,
     ) -> LanguageToolResult:
         return LanguageToolResult(language=self.language)
 

@@ -9,6 +9,7 @@ import pytest
 
 import cremona.scan as audit
 from cremona.core import engine as core_engine
+from cremona.languages.python import adapter as python_adapter
 
 
 def test_run_scan_report_includes_machine_readable_timing_diagnostics(
@@ -66,10 +67,10 @@ def example() -> int:
         "_TimingDiagnostics",
         lambda: original_timing_diagnostics(clock=fake_clock),
     )
-    monkeypatch.setattr(core_engine, "_run_ruff_audit", fake_signal_audit)
-    monkeypatch.setattr(core_engine, "_run_lizard_audit", fake_signal_audit)
-    monkeypatch.setattr(core_engine, "_run_complexipy_audit", fake_signal_audit)
-    monkeypatch.setattr(core_engine, "_run_vulture_audit", fake_dead_code_audit)
+    monkeypatch.setattr(python_adapter, "_run_ruff_audit", fake_signal_audit)
+    monkeypatch.setattr(python_adapter, "_run_lizard_audit", fake_signal_audit)
+    monkeypatch.setattr(python_adapter, "_run_complexipy_audit", fake_signal_audit)
+    monkeypatch.setattr(python_adapter, "_run_vulture_audit", fake_dead_code_audit)
     monkeypatch.setattr(
         core_engine,
         "_collect_history_summary_for_scope",
