@@ -448,7 +448,7 @@
       "change_frequency": 5,
       "churn": 695,
       "coverage": {
-        "fraction": 0.75,
+        "fraction": 0.7576,
         "mode": "branch"
       },
       "dead_code_candidate_count": 0,
@@ -711,6 +711,64 @@
       ]
     },
     {
+      "change_frequency": 4,
+      "churn": 336,
+      "coverage": {
+        "fraction": 0.875,
+        "mode": "branch"
+      },
+      "dead_code_candidate_count": 0,
+      "file": "src/cremona/languages/js_ts/adapter.py",
+      "hotspot_summary": {
+        "monitor": 0,
+        "multi_tool_monitor": 0,
+        "refactor_now": 0,
+        "refactor_soon": 0,
+        "top_symbols": []
+      },
+      "priority_band": "watch",
+      "priority_components": {
+        "change_score": 7,
+        "coupling_score": 11,
+        "coverage_risk_score": 1,
+        "dead_code_score": 0,
+        "routing_bonus_score": 0,
+        "routing_signal_score": 0,
+        "static_score": 0,
+        "subsystem_priority_score": 0
+      },
+      "priority_score": 19,
+      "routing_rules_triggered": [],
+      "routing_signals": {
+        "facade_reexport": 0,
+        "module_package_shadow": 0,
+        "wildcard_reexport": 0
+      },
+      "subsystem": "src",
+      "top_coupled_files": [
+        {
+          "file": "src/cremona/core/engine.py",
+          "in_scope": true,
+          "shared_commits": 3
+        },
+        {
+          "file": "src/cremona/languages/js_ts/parsers.py",
+          "in_scope": true,
+          "shared_commits": 3
+        },
+        {
+          "file": "tests/test_js_ts_tools.py",
+          "in_scope": true,
+          "shared_commits": 3
+        },
+        {
+          "file": "src/cremona/languages/js_ts/commands.py",
+          "in_scope": true,
+          "shared_commits": 2
+        }
+      ]
+    },
+    {
       "change_frequency": 5,
       "churn": 1157,
       "coverage": {
@@ -748,59 +806,6 @@
       "top_coupled_files": [
         {
           "file": "src/cremona/core/engine.py",
-          "in_scope": true,
-          "shared_commits": 3
-        }
-      ]
-    },
-    {
-      "change_frequency": 3,
-      "churn": 295,
-      "coverage": {
-        "fraction": 0.8333,
-        "mode": "branch"
-      },
-      "dead_code_candidate_count": 0,
-      "file": "src/cremona/languages/js_ts/adapter.py",
-      "hotspot_summary": {
-        "monitor": 0,
-        "multi_tool_monitor": 0,
-        "refactor_now": 0,
-        "refactor_soon": 0,
-        "top_symbols": []
-      },
-      "priority_band": "watch",
-      "priority_components": {
-        "change_score": 4,
-        "coupling_score": 9,
-        "coverage_risk_score": 2,
-        "dead_code_score": 0,
-        "routing_bonus_score": 0,
-        "routing_signal_score": 0,
-        "static_score": 0,
-        "subsystem_priority_score": 0
-      },
-      "priority_score": 15,
-      "routing_rules_triggered": [],
-      "routing_signals": {
-        "facade_reexport": 0,
-        "module_package_shadow": 0,
-        "wildcard_reexport": 0
-      },
-      "subsystem": "src",
-      "top_coupled_files": [
-        {
-          "file": "src/cremona/core/engine.py",
-          "in_scope": true,
-          "shared_commits": 3
-        },
-        {
-          "file": "src/cremona/languages/js_ts/parsers.py",
-          "in_scope": true,
-          "shared_commits": 3
-        },
-        {
-          "file": "tests/test_js_ts_tools.py",
           "in_scope": true,
           "shared_commits": 3
         }
@@ -1244,6 +1249,49 @@
     },
     {
       "change_frequency": 2,
+      "churn": 64,
+      "coverage": {
+        "fraction": 0.75,
+        "mode": "branch"
+      },
+      "dead_code_candidate_count": 0,
+      "file": "src/cremona/languages/js_ts/commands.py",
+      "hotspot_summary": {
+        "monitor": 0,
+        "multi_tool_monitor": 0,
+        "refactor_now": 0,
+        "refactor_soon": 0,
+        "top_symbols": []
+      },
+      "priority_band": "watch",
+      "priority_components": {
+        "change_score": 3,
+        "coupling_score": 4,
+        "coverage_risk_score": 2,
+        "dead_code_score": 0,
+        "routing_bonus_score": 0,
+        "routing_signal_score": 0,
+        "static_score": 0,
+        "subsystem_priority_score": 0
+      },
+      "priority_score": 9,
+      "routing_rules_triggered": [],
+      "routing_signals": {
+        "facade_reexport": 0,
+        "module_package_shadow": 0,
+        "wildcard_reexport": 0
+      },
+      "subsystem": "src",
+      "top_coupled_files": [
+        {
+          "file": "src/cremona/languages/js_ts/adapter.py",
+          "in_scope": true,
+          "shared_commits": 2
+        }
+      ]
+    },
+    {
+      "change_frequency": 2,
       "churn": 37,
       "coverage": {
         "fraction": 1.0,
@@ -1334,6 +1382,59 @@
       ]
     },
     {
+      "change_frequency": 5,
+      "churn": 470,
+      "coverage": {
+        "fraction": 1.0,
+        "mode": "branch"
+      },
+      "dead_code_candidate_count": 0,
+      "file": "tests/test_js_ts_tools.py",
+      "hotspot_summary": {
+        "monitor": 0,
+        "multi_tool_monitor": 0,
+        "refactor_now": 0,
+        "refactor_soon": 0,
+        "top_symbols": []
+      },
+      "priority_band": "watch",
+      "priority_components": {
+        "change_score": 8,
+        "coupling_score": 9,
+        "coverage_risk_score": 0,
+        "dead_code_score": 0,
+        "routing_bonus_score": 0,
+        "routing_signal_score": 0,
+        "static_score": 0,
+        "subsystem_priority_score": -10
+      },
+      "priority_score": 7,
+      "routing_rules_triggered": [],
+      "routing_signals": {
+        "facade_reexport": 0,
+        "module_package_shadow": 0,
+        "wildcard_reexport": 0
+      },
+      "subsystem": "tests",
+      "top_coupled_files": [
+        {
+          "file": "src/cremona/core/engine.py",
+          "in_scope": true,
+          "shared_commits": 3
+        },
+        {
+          "file": "src/cremona/languages/js_ts/adapter.py",
+          "in_scope": true,
+          "shared_commits": 3
+        },
+        {
+          "file": "src/cremona/languages/js_ts/parsers.py",
+          "in_scope": true,
+          "shared_commits": 3
+        }
+      ]
+    },
+    {
       "change_frequency": 1,
       "churn": 66,
       "coverage": {
@@ -1409,13 +1510,13 @@
     },
     {
       "change_frequency": 3,
-      "churn": 352,
+      "churn": 726,
       "coverage": {
-        "fraction": 1.0,
-        "mode": "branch"
+        "fraction": 0.9798,
+        "mode": "line"
       },
       "dead_code_candidate_count": 0,
-      "file": "tests/test_js_ts_tools.py",
+      "file": "tests/test_config_profiles.py",
       "hotspot_summary": {
         "monitor": 0,
         "multi_tool_monitor": 0,
@@ -1426,7 +1527,7 @@
       "priority_band": "watch",
       "priority_components": {
         "change_score": 5,
-        "coupling_score": 9,
+        "coupling_score": 8,
         "coverage_risk_score": 0,
         "dead_code_score": 0,
         "routing_bonus_score": 0,
@@ -1434,7 +1535,7 @@
         "static_score": 0,
         "subsystem_priority_score": -10
       },
-      "priority_score": 4,
+      "priority_score": 3,
       "routing_rules_triggered": [],
       "routing_signals": {
         "facade_reexport": 0,
@@ -1446,17 +1547,17 @@
         {
           "file": "src/cremona/core/engine.py",
           "in_scope": true,
-          "shared_commits": 3
+          "shared_commits": 2
         },
         {
-          "file": "src/cremona/languages/js_ts/adapter.py",
+          "file": "src/cremona/scan.py",
           "in_scope": true,
-          "shared_commits": 3
+          "shared_commits": 2
         },
         {
-          "file": "src/cremona/languages/js_ts/parsers.py",
+          "file": "tests/test_cli_scan.py",
           "in_scope": true,
-          "shared_commits": 3
+          "shared_commits": 2
         }
       ]
     },
@@ -1570,96 +1671,6 @@
       },
       "subsystem": "src",
       "top_coupled_files": []
-    },
-    {
-      "change_frequency": 1,
-      "churn": 30,
-      "coverage": {
-        "fraction": 0.75,
-        "mode": "branch"
-      },
-      "dead_code_candidate_count": 0,
-      "file": "src/cremona/languages/js_ts/commands.py",
-      "hotspot_summary": {
-        "monitor": 0,
-        "multi_tool_monitor": 0,
-        "refactor_now": 0,
-        "refactor_soon": 0,
-        "top_symbols": []
-      },
-      "priority_band": "watch",
-      "priority_components": {
-        "change_score": 1,
-        "coupling_score": 0,
-        "coverage_risk_score": 2,
-        "dead_code_score": 0,
-        "routing_bonus_score": 0,
-        "routing_signal_score": 0,
-        "static_score": 0,
-        "subsystem_priority_score": 0
-      },
-      "priority_score": 3,
-      "routing_rules_triggered": [],
-      "routing_signals": {
-        "facade_reexport": 0,
-        "module_package_shadow": 0,
-        "wildcard_reexport": 0
-      },
-      "subsystem": "src",
-      "top_coupled_files": []
-    },
-    {
-      "change_frequency": 2,
-      "churn": 710,
-      "coverage": {
-        "fraction": 0.9793,
-        "mode": "line"
-      },
-      "dead_code_candidate_count": 0,
-      "file": "tests/test_config_profiles.py",
-      "hotspot_summary": {
-        "monitor": 0,
-        "multi_tool_monitor": 0,
-        "refactor_now": 0,
-        "refactor_soon": 0,
-        "top_symbols": []
-      },
-      "priority_band": "watch",
-      "priority_components": {
-        "change_score": 4,
-        "coupling_score": 8,
-        "coverage_risk_score": 0,
-        "dead_code_score": 0,
-        "routing_bonus_score": 0,
-        "routing_signal_score": 0,
-        "static_score": 0,
-        "subsystem_priority_score": -10
-      },
-      "priority_score": 2,
-      "routing_rules_triggered": [],
-      "routing_signals": {
-        "facade_reexport": 0,
-        "module_package_shadow": 0,
-        "wildcard_reexport": 0
-      },
-      "subsystem": "tests",
-      "top_coupled_files": [
-        {
-          "file": "src/cremona/core/engine.py",
-          "in_scope": true,
-          "shared_commits": 2
-        },
-        {
-          "file": "src/cremona/scan.py",
-          "in_scope": true,
-          "shared_commits": 2
-        },
-        {
-          "file": "tests/test_cli_scan.py",
-          "in_scope": true,
-          "shared_commits": 2
-        }
-      ]
     },
     {
       "change_frequency": 1,
@@ -2209,14 +2220,14 @@
       "top_coupled_files": []
     },
     {
-      "change_frequency": 0,
-      "churn": 0,
+      "change_frequency": 1,
+      "churn": 25,
       "coverage": {
-        "fraction": null,
-        "mode": "unknown"
+        "fraction": 1.0,
+        "mode": "line"
       },
       "dead_code_candidate_count": 0,
-      "file": "tests/fixtures/js_ts_project/tools/fake-eslint.py",
+      "file": "tests/test_workflow_contract.py",
       "hotspot_summary": {
         "monitor": 0,
         "multi_tool_monitor": 0,
@@ -2226,44 +2237,7 @@
       },
       "priority_band": "watch",
       "priority_components": {
-        "change_score": 0,
-        "coupling_score": 0,
-        "coverage_risk_score": 0,
-        "dead_code_score": 0,
-        "routing_bonus_score": 0,
-        "routing_signal_score": 0,
-        "static_score": 0,
-        "subsystem_priority_score": -10
-      },
-      "priority_score": 0,
-      "routing_rules_triggered": [],
-      "routing_signals": {
-        "facade_reexport": 0,
-        "module_package_shadow": 0,
-        "wildcard_reexport": 0
-      },
-      "subsystem": "tests",
-      "top_coupled_files": []
-    },
-    {
-      "change_frequency": 0,
-      "churn": 0,
-      "coverage": {
-        "fraction": null,
-        "mode": "unknown"
-      },
-      "dead_code_candidate_count": 0,
-      "file": "tests/fixtures/js_ts_project/tools/fake-knip.py",
-      "hotspot_summary": {
-        "monitor": 0,
-        "multi_tool_monitor": 0,
-        "refactor_now": 0,
-        "refactor_soon": 0,
-        "top_symbols": []
-      },
-      "priority_band": "watch",
-      "priority_components": {
-        "change_score": 0,
+        "change_score": 1,
         "coupling_score": 0,
         "coverage_risk_score": 0,
         "dead_code_score": 0,
@@ -2292,7 +2266,7 @@
     "worsened": []
   },
   "dead_code_candidates": [],
-  "generated_at": "2026-05-21T05:16:27.604088+00:00",
+  "generated_at": "2026-05-21T05:33:40.079924+00:00",
   "history_summary": {
     "files": {
       "src/cremona/__init__.py": {
@@ -2660,8 +2634,8 @@
         "top_coupled_files": []
       },
       "src/cremona/languages/js_ts/adapter.py": {
-        "churn": 295,
-        "commit_frequency": 3,
+        "churn": 336,
+        "commit_frequency": 4,
         "top_coupled_files": [
           {
             "file": "src/cremona/core/engine.py",
@@ -2677,13 +2651,24 @@
             "file": "tests/test_js_ts_tools.py",
             "in_scope": true,
             "shared_commits": 3
+          },
+          {
+            "file": "src/cremona/languages/js_ts/commands.py",
+            "in_scope": true,
+            "shared_commits": 2
           }
         ]
       },
       "src/cremona/languages/js_ts/commands.py": {
-        "churn": 30,
-        "commit_frequency": 1,
-        "top_coupled_files": []
+        "churn": 64,
+        "commit_frequency": 2,
+        "top_coupled_files": [
+          {
+            "file": "src/cremona/languages/js_ts/adapter.py",
+            "in_scope": true,
+            "shared_commits": 2
+          }
+        ]
       },
       "src/cremona/languages/js_ts/parsers.py": {
         "churn": 257,
@@ -2893,16 +2878,6 @@
           }
         ]
       },
-      "tests/fixtures/js_ts_project/tools/fake-eslint.py": {
-        "churn": 0,
-        "commit_frequency": 0,
-        "top_coupled_files": []
-      },
-      "tests/fixtures/js_ts_project/tools/fake-knip.py": {
-        "churn": 0,
-        "commit_frequency": 0,
-        "top_coupled_files": []
-      },
       "tests/test_baseline_reporting.py": {
         "churn": 684,
         "commit_frequency": 3,
@@ -3001,8 +2976,8 @@
         ]
       },
       "tests/test_config_profiles.py": {
-        "churn": 710,
-        "commit_frequency": 2,
+        "churn": 726,
+        "commit_frequency": 3,
         "top_coupled_files": [
           {
             "file": "src/cremona/core/engine.py",
@@ -3032,8 +3007,8 @@
         "top_coupled_files": []
       },
       "tests/test_js_ts_tools.py": {
-        "churn": 352,
-        "commit_frequency": 3,
+        "churn": 470,
+        "commit_frequency": 5,
         "top_coupled_files": [
           {
             "file": "src/cremona/core/engine.py",
@@ -3140,6 +3115,11 @@
             "shared_commits": 2
           }
         ]
+      },
+      "tests/test_workflow_contract.py": {
+        "churn": 25,
+        "commit_frequency": 1,
+        "top_coupled_files": []
       }
     },
     "lookback_days": 180,
@@ -3488,15 +3468,15 @@
         {
           "file": "tests/test_js_ts_tools.py",
           "priority_band": "watch",
-          "priority_score": 4
+          "priority_score": 7
         },
         {
           "file": "tests/test_config_profiles.py",
           "priority_band": "watch",
-          "priority_score": 2
+          "priority_score": 3
         }
       ],
-      "watch": 17
+      "watch": 16
     },
     {
       "investigate_now": 0,
@@ -3577,15 +3557,15 @@
         {
           "file": "tests/test_js_ts_tools.py",
           "priority_band": "watch",
-          "priority_score": 4
+          "priority_score": 7
         },
         {
           "file": "tests/test_config_profiles.py",
           "priority_band": "watch",
-          "priority_score": 2
+          "priority_score": 3
         }
       ],
-      "watch": 17
+      "watch": 16
     },
     {
       "investigate_now": 0,
@@ -3614,18 +3594,16 @@
     "has_regressions": false,
     "investigate_now_total": 0,
     "investigate_soon_total": 1,
-    "missing_signals": [
-      "coverage"
-    ],
+    "missing_signals": [],
     "refactor_now_total": 0,
     "routing_pressure": "investigate_soon",
-    "signal_health": "partial",
+    "signal_health": "full",
     "status": "stable",
-    "summary": "No structural debt regressions were detected in the current scope. Routing pressure is investigate_soon. Signal health is partial: missing coverage."
+    "summary": "No structural debt regressions were detected in the current scope. Routing pressure is investigate_soon."
   },
   "schema_version": 4,
   "scope": {
-    "file_count": 44,
+    "file_count": 43,
     "files": [
       "src/cremona/__init__.py",
       "src/cremona/cli.py",
@@ -3656,8 +3634,6 @@
       "src/cremona/scan.py",
       "tests/__init__.py",
       "tests/_report_builders.py",
-      "tests/fixtures/js_ts_project/tools/fake-eslint.py",
-      "tests/fixtures/js_ts_project/tools/fake-knip.py",
       "tests/test_baseline_reporting.py",
       "tests/test_cli.py",
       "tests/test_cli_scan.py",
@@ -3670,7 +3646,8 @@
       "tests/test_profile_compiler.py",
       "tests/test_python_tools.py",
       "tests/test_scan_compatibility.py",
-      "tests/test_timing_diagnostics.py"
+      "tests/test_timing_diagnostics.py",
+      "tests/test_workflow_contract.py"
     ],
     "repo_root": "/Users/chenmohan/gits/cremona",
     "requested_targets": [
@@ -3679,17 +3656,17 @@
     ]
   },
   "summary": {
-    "agent_routing_queue_total": 44,
+    "agent_routing_queue_total": 43,
     "dead_code_candidates_total": 0,
     "dead_code_high_confidence_total": 0,
-    "files_scanned": 44,
+    "files_scanned": 43,
     "hotspots_total": 6,
     "investigate_now_total": 0,
     "investigate_soon_total": 1,
     "monitor_total": 6,
     "refactor_now_total": 0,
     "refactor_soon_total": 0,
-    "watch_total": 43
+    "watch_total": 42
   },
   "tool_summaries": {
     "python/complexipy": {
@@ -3697,7 +3674,7 @@
       "findings_total": 5,
       "high": 0,
       "language": "python",
-      "reason": "scanned 44 files",
+      "reason": "scanned 43 files",
       "status": "available",
       "tool": "complexipy",
       "warning": 5
@@ -3707,7 +3684,7 @@
       "findings_total": 2,
       "high": 0,
       "language": "python",
-      "reason": "scanned 44 files",
+      "reason": "scanned 43 files",
       "status": "available",
       "tool": "lizard",
       "warning": 2
@@ -3717,7 +3694,7 @@
       "findings_total": 3,
       "high": 0,
       "language": "python",
-      "reason": "scanned 44 files",
+      "reason": "scanned 43 files",
       "status": "available",
       "tool": "ruff",
       "warning": 3
@@ -3726,7 +3703,7 @@
       "findings_total": 0,
       "high_confidence_candidate": 0,
       "language": "python",
-      "reason": "scanned 44 files",
+      "reason": "scanned 43 files",
       "review_candidate": 0,
       "status": "available",
       "tool": "vulture"

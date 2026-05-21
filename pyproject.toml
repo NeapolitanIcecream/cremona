@@ -65,6 +65,7 @@ exclude = [
     ".ruff_cache",
     ".pyright",
     "*/__pycache__/*",
+    "tests/fixtures/js_ts_project/tools",
 ]
 out_dir = "output/refactor-audit"
 baseline = "quality/refactor-baseline.json"
