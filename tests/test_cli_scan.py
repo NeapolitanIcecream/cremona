@@ -53,6 +53,14 @@ def unused_helper() -> str:
         + "\n",
         encoding="utf-8",
     )
+    (package_dir / "ignored.ts").write_text(
+        "export const ignored = 1;\n",
+        encoding="utf-8",
+    )
+    (package_dir / "ignored.tsx").write_text(
+        "export function Ignored() { return null; }\n",
+        encoding="utf-8",
+    )
 
     out_dir = tmp_path / "audit-out"
     baseline_path = tmp_path / "baseline.json"
@@ -88,6 +96,10 @@ def unused_helper() -> str:
     payload = json.loads(report_json.read_text(encoding="utf-8"))
     assert payload["schema_version"] == 3
     assert payload["scope"]["file_count"] == 2
+    assert set(payload["scope"]["files"]) == {
+        "fixture_pkg/__init__.py",
+        "fixture_pkg/hotspot.py",
+    }
     assert set(payload) >= {
         "schema_version",
         "generated_at",
