@@ -33,6 +33,11 @@ on:
         required: false
         type: string
         default: "coverage.json"
+      scan-command:
+        description: Command used to invoke the Cremona scanner
+        required: false
+        type: string
+        default: "uvx cremona scan"
       baseline-path:
         description: Path to the committed baseline file relative to working-directory
         required: false
@@ -117,6 +122,7 @@ jobs:
           CREMONA_BASELINE_PATH: ${{ inputs.baseline-path }}
           CREMONA_COVERAGE_JSON_PATH: ${{ inputs.coverage-json-path }}
           CREMONA_OUT_DIR: ${{ inputs.out-dir }}
+          CREMONA_SCAN_COMMAND: ${{ inputs.scan-command }}
           CREMONA_EXTRA_SCAN_ARGS: ${{ inputs.extra-scan-args }}
           CREMONA_FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
         run: |
@@ -126,9 +132,7 @@ jobs:
           import subprocess
 
           cmd = [
-              "uvx",
-              "cremona",
-              "scan",
+              *shlex.split(os.environ["CREMONA_SCAN_COMMAND"]),
               "--out-dir",
               os.environ["CREMONA_OUT_DIR"],
               "--baseline",
