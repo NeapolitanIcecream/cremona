@@ -40,6 +40,7 @@ from .models import (
     AuditConfig,
     AuditScopeState,
     AuditToolRunResult,
+    CoverageSource,
     HotspotSignal,
     LanguagesConfig,
     RefactorAuditRunRequest,
@@ -366,21 +367,104 @@ def _coverage_summary_from_entry(entry: dict[str, Any]) -> dict[str, Any] | None
     return None
 
 
+def _coverage_source_payload(
+    *,
+    source: CoverageSource,
+    status: str,
+    matched_file_count: int,
+    reason: str = "",
+) -> dict[str, Any]:
+    return {
+        "kind": source.kind,
+        "path": str(source.path),
+        "language": source.language,
+        "status": status,
+        "matched_file_count": matched_file_count,
+        "reason": reason,
+    }
+
+
+def _source_from_coverage_json(coverage_json: Path | None) -> tuple[CoverageSource, ...]:
+    if coverage_json is None:
+        return ()
+    return (CoverageSource(kind="coveragepy-json", path=coverage_json),)
+
+
 def load_coverage_summary(
     *,
     coverage_json: Path | None,
     repo_root: Path,
     tracked_files: Iterable[str],
+    sources: tuple[CoverageSource, ...] = (),
 ) -> dict[str, Any]:
     tracked_file_set = set(tracked_files)
     files = _initial_coverage_files(tracked_file_set)
-    coverage_files = _load_coverage_files_payload(coverage_json)
-    if coverage_files is None:
+    all_sources = _source_from_coverage_json(coverage_json) + sources
+    if not all_sources:
         return {
             "status": "unavailable",
             "files": files,
+            "sources": [],
         }
-    for file_name in sorted(tracked_file_set):
+    source_payloads: list[dict[str, Any]] = []
+    any_available = False
+    for source in all_sources:
+        parsed = _load_coverage_source(
+            source=source,
+            repo_root=repo_root,
+            tracked_files=tracked_file_set,
+        )
+        source_payloads.append(parsed["source"])
+        if parsed["source"]["status"] != "available":
+            continue
+        any_available = True
+        for file_name, summary in parsed["files"].items():
+            files[file_name] = _merge_coverage_entry(files[file_name], summary)
+    return {
+        "status": "available" if any_available else "unavailable",
+        "files": files,
+        "sources": source_payloads,
+    }
+
+
+def _load_coverage_source(
+    *,
+    source: CoverageSource,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, Any]:
+    if source.kind == "coveragepy-json":
+        return _load_coveragepy_source(
+            source=source,
+            repo_root=repo_root,
+            tracked_files=tracked_files,
+        )
+    return _load_lcov_source(
+        source=source,
+        repo_root=repo_root,
+        tracked_files=tracked_files,
+    )
+
+
+def _load_coveragepy_source(
+    *,
+    source: CoverageSource,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, Any]:
+    coverage_files = _load_coverage_files_payload(source.path)
+    if coverage_files is None:
+        return {
+            "source": _coverage_source_payload(
+                source=source,
+                status="unavailable",
+                matched_file_count=0,
+                reason="coverage.py JSON file missing or invalid.",
+            ),
+            "files": {},
+        }
+    files: dict[str, dict[str, Any]] = {}
+    for file_name in sorted(tracked_files):
         entry = _resolve_coverage_entry(
             file_name=file_name,
             repo_root=repo_root,
@@ -393,9 +477,189 @@ def load_coverage_summary(
             continue
         files[file_name] = summary
     return {
-        "status": "available",
+        "source": _coverage_source_payload(
+            source=source,
+            status="available",
+            matched_file_count=len(files),
+        ),
         "files": files,
     }
+
+
+def _load_lcov_source(
+    *,
+    source: CoverageSource,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, Any]:
+    if not source.path.exists():
+        return {
+            "source": _coverage_source_payload(
+                source=source,
+                status="unavailable",
+                matched_file_count=0,
+                reason="LCOV file not found.",
+            ),
+            "files": {},
+        }
+    files = _parse_lcov_file(
+        raw_text=source.path.read_text(encoding="utf-8"),
+        repo_root=repo_root,
+        tracked_files=tracked_files,
+    )
+    return {
+        "source": _coverage_source_payload(
+            source=source,
+            status="available",
+            matched_file_count=len(files),
+        ),
+        "files": files,
+    }
+
+
+def _merge_coverage_entry(
+    existing: dict[str, Any],
+    incoming: dict[str, Any],
+) -> dict[str, Any]:
+    if existing.get("mode") == "branch" and incoming.get("mode") != "branch":
+        return existing
+    if existing.get("mode") == "unknown":
+        return incoming
+    return incoming
+
+
+def _parse_lcov_file(
+    *,
+    raw_text: str,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> dict[str, dict[str, Any]]:
+    files: dict[str, dict[str, Any]] = {}
+    current_path: str | None = None
+    line_hits: list[int] = []
+    total_lines: int | None = None
+    hit_lines: int | None = None
+    total_branches: int | None = None
+    hit_branches: int | None = None
+
+    def finish_record() -> None:
+        nonlocal current_path
+        nonlocal line_hits
+        nonlocal total_lines
+        nonlocal hit_lines
+        nonlocal total_branches
+        nonlocal hit_branches
+        if current_path is None:
+            return
+        rel_path = _resolve_coverage_file_path(
+            current_path,
+            repo_root=repo_root,
+            tracked_files=tracked_files,
+        )
+        if rel_path is not None:
+            summary = _coverage_summary_from_lcov_counts(
+                line_hits=line_hits,
+                total_lines=total_lines,
+                hit_lines=hit_lines,
+                total_branches=total_branches,
+                hit_branches=hit_branches,
+            )
+            if summary is not None:
+                files[rel_path] = summary
+        current_path = None
+        line_hits = []
+        total_lines = None
+        hit_lines = None
+        total_branches = None
+        hit_branches = None
+
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("SF:"):
+            finish_record()
+            current_path = line.removeprefix("SF:")
+            continue
+        if line.startswith("DA:"):
+            parts = line.removeprefix("DA:").split(",", 1)
+            if len(parts) == 2:
+                hit_count = optional_int(parts[1])
+                if hit_count is not None:
+                    line_hits.append(hit_count)
+            continue
+        if line.startswith("LF:"):
+            total_lines = optional_int(line.removeprefix("LF:"))
+            continue
+        if line.startswith("LH:"):
+            hit_lines = optional_int(line.removeprefix("LH:"))
+            continue
+        if line.startswith("BRF:"):
+            total_branches = optional_int(line.removeprefix("BRF:"))
+            continue
+        if line.startswith("BRH:"):
+            hit_branches = optional_int(line.removeprefix("BRH:"))
+            continue
+        if line == "end_of_record":
+            finish_record()
+    finish_record()
+    return files
+
+
+def _coverage_summary_from_lcov_counts(
+    *,
+    line_hits: list[int],
+    total_lines: int | None,
+    hit_lines: int | None,
+    total_branches: int | None,
+    hit_branches: int | None,
+) -> dict[str, Any] | None:
+    if total_branches is not None and hit_branches is not None and total_branches > 0:
+        return {
+            "mode": "branch",
+            "fraction": round(hit_branches / total_branches, 4),
+        }
+    if total_lines is None and line_hits:
+        total_lines = len(line_hits)
+    if hit_lines is None and line_hits:
+        hit_lines = sum(1 for hit_count in line_hits if hit_count > 0)
+    if total_lines is not None and hit_lines is not None and total_lines > 0:
+        return {
+            "mode": "line",
+            "fraction": round(hit_lines / total_lines, 4),
+        }
+    return None
+
+
+def _resolve_coverage_file_path(
+    reported: str,
+    *,
+    repo_root: Path,
+    tracked_files: set[str],
+) -> str | None:
+    reported_path = Path(reported)
+    candidates: list[str] = []
+    if reported_path.is_absolute():
+        candidates.append(relative_path(reported_path, repo_root))
+    else:
+        candidates.append(reported_path.as_posix())
+        candidates.append(relative_path(repo_root / reported_path, repo_root))
+    for candidate in candidates:
+        if candidate in tracked_files:
+            return candidate
+    parts = reported_path.parts
+    if parts:
+        suffix_matches = [
+            file_name
+            for file_name in tracked_files
+            if Path(file_name).parts[-len(parts) :] == parts
+        ]
+        if len(suffix_matches) == 1:
+            return suffix_matches[0]
+    basename_matches = [
+        file_name for file_name in tracked_files if Path(file_name).name == reported_path.name
+    ]
+    if len(basename_matches) == 1:
+        return basename_matches[0]
+    return None
 
 def _coerce_refactor_audit_run_request(
     *,
@@ -640,10 +904,22 @@ def _build_agent_routing_queue_for_scope(
     dead_code_candidates: list[dict[str, Any]],
     history_summary: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    coverage_sources = (
+        (
+            CoverageSource(
+                kind="lcov",
+                path=request.config.js_ts.lcov_path,
+                language="js-ts",
+            ),
+        )
+        if request.config.js_ts.lcov_path is not None
+        else ()
+    )
     coverage_summary = load_coverage_summary(
         coverage_json=request.coverage_json,
         repo_root=request.config.repo_root,
         tracked_files=scope_state.current_scope_files,
+        sources=coverage_sources,
     )
     routing_index = build_agent_routing_index(
         repo_root=request.config.repo_root,

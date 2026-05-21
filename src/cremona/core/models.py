@@ -81,6 +81,13 @@ class CoverageConfig:
 
 
 @dataclass(frozen=True)
+class CoverageSource:
+    kind: Literal["coveragepy-json", "lcov"]
+    path: Path
+    language: str | None = None
+
+
+@dataclass(frozen=True)
 class LanguagesConfig:
     enabled: tuple[str, ...]
 
