@@ -275,6 +275,41 @@ raise SystemExit(2)
     assert "eslint config error" in eslint_summary["reason"]
 
 
+def test_configured_eslint_command_missing_executable_is_reported_without_failing_scan(
+    tmp_path: Path,
+) -> None:
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "complex.ts").write_text(
+        "export function complex() { return 1; }\n",
+        encoding="utf-8",
+    )
+    config = audit.load_audit_config(repo_root=tmp_path)
+    config = replace(
+        config,
+        js_ts=replace(
+            config.js_ts,
+            eslint_command="definitely-not-a-real-eslint",
+        ),
+    )
+
+    report = audit.run_scan(
+        audit.ScanRequest(
+            scope_targets=["src"],
+            out_dir=tmp_path / "audit-out",
+            baseline_path=tmp_path / "baseline.json",
+            config=config,
+            profile="generic-python",
+            languages=("js-ts",),
+        )
+    )
+
+    eslint_summary = report["tool_summaries"]["js-ts/eslint"]
+    assert eslint_summary["status"] == "error"
+    assert "definitely-not-a-real-eslint" in eslint_summary["reason"]
+    assert "not found" in eslint_summary["reason"]
+
+
 def test_js_ts_scan_reports_knip_unavailable_when_package_has_no_command(
     tmp_path: Path,
 ) -> None:
@@ -349,6 +384,42 @@ print(Path({str(fixture_path)!r}).read_text(encoding="utf-8"))
         candidate["tool"] == "knip" and candidate["kind"] == "unused_file"
         for candidate in report["dead_code_candidates"]
     )
+
+
+def test_configured_knip_command_missing_executable_is_reported_without_failing_scan(
+    tmp_path: Path,
+) -> None:
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "complex.ts").write_text(
+        "export function complex() { return 1; }\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
+    config = audit.load_audit_config(repo_root=tmp_path)
+    config = replace(
+        config,
+        js_ts=replace(
+            config.js_ts,
+            knip_command="definitely-not-a-real-knip",
+        ),
+    )
+
+    report = audit.run_scan(
+        audit.ScanRequest(
+            scope_targets=["src"],
+            out_dir=tmp_path / "audit-out",
+            baseline_path=tmp_path / "baseline.json",
+            config=config,
+            profile="generic-python",
+            languages=("js-ts",),
+        )
+    )
+
+    knip_summary = report["tool_summaries"]["js-ts/knip"]
+    assert knip_summary["status"] == "error"
+    assert "definitely-not-a-real-knip" in knip_summary["reason"]
+    assert "not found" in knip_summary["reason"]
 
 
 def test_js_ts_fixture_project_end_to_end_scan(tmp_path: Path) -> None:

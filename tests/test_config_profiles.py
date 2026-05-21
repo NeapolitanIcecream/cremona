@@ -294,6 +294,22 @@ def test_repository_uses_self_host_profile() -> None:
 
 
 
+def test_repository_default_scope_excludes_js_ts_fake_tool_fixtures() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    scoped_files = {
+        audit.relative_path(path, repo_root)
+        for path in audit.collect_python_files(
+            repo_root=repo_root,
+            targets=list(CONFIG.targets),
+            exclude_patterns=CONFIG.exclude,
+        )
+    }
+
+    assert "tests/fixtures/js_ts_project/tools/fake-eslint.py" not in scoped_files
+    assert "tests/fixtures/js_ts_project/tools/fake-knip.py" not in scoped_files
+
+
+
 def test_load_audit_config_rejects_invalid_profile_rules(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
         """
