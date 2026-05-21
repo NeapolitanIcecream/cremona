@@ -150,6 +150,39 @@ def test_render_pr_comment_shows_missing_signals_for_partial_health() -> None:
     assert "- Missing signals: `coverage`, `history`" in markdown
 
 
+def test_render_pr_comment_shows_actionable_tool_availability() -> None:
+    report = make_report(
+        diagnostics={
+            "tools": [
+                {
+                    "language": "js-ts",
+                    "tool": "eslint",
+                    "status": "unavailable",
+                    "reason": "no local eslint command found",
+                },
+                {
+                    "language": "python",
+                    "tool": "ruff",
+                    "status": "available",
+                    "reason": "scanned 2 files",
+                },
+            ]
+        }
+    )
+
+    markdown = pr_comment.render_pr_comment(
+        report,
+        max_comment_rows=5,
+        max_hotspots=3,
+        artifact_name="cremona-report",
+        artifact_enabled=True,
+    )
+
+    assert "### Tool availability" in markdown
+    assert "`js-ts` | `eslint` | `unavailable`" in markdown
+    assert "`python` | `ruff` | `available`" not in markdown
+
+
 def test_render_pr_comment_falls_back_when_report_is_missing(tmp_path: Path) -> None:
     markdown = pr_comment.render_pr_comment_from_path(
         tmp_path / "missing.json",

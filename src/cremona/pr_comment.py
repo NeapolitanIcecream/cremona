@@ -95,6 +95,31 @@ def _render_hotspot_lines(
     return lines
 
 
+def _render_tool_availability_lines(report: Mapping[str, Any]) -> list[str]:
+    tools = list(report.get("diagnostics", {}).get("tools", []))
+    actionable = [
+        item for item in tools if str(item.get("status", "available")) != "available"
+    ]
+    if not actionable:
+        return []
+    lines = [
+        "### Tool availability",
+        "",
+        "| Language | Tool | Status | Reason |",
+        "| --- | --- | --- | --- |",
+    ]
+    for item in actionable:
+        reason = str(item.get("reason", "")).replace("|", "\\|") or "-"
+        lines.append(
+            "| "
+            f"{_code(item.get('language', '-'))} | "
+            f"{_code(item.get('tool', '-'))} | "
+            f"{_code(item.get('status', 'unknown'))} | "
+            f"{_code(reason)} |"
+        )
+    return lines
+
+
 def _render_footer(*, artifact_name: str, artifact_enabled: bool) -> str:
     if artifact_enabled:
         return (
@@ -159,6 +184,8 @@ def render_pr_comment(
             *_render_routing_lines(queue, max_comment_rows=max_comment_rows),
             "",
             *_render_hotspot_lines(hotspots, max_hotspots=max_hotspots),
+            "",
+            *_render_tool_availability_lines(report),
             "",
             _render_footer(
                 artifact_name=artifact_name,

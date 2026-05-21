@@ -466,6 +466,16 @@ def test_render_markdown_report_contains_required_sections() -> None:
             )
         ],
         baseline_diff=make_baseline_diff(),
+        diagnostics={
+            "tools": [
+                {
+                    "language": "js-ts",
+                    "tool": "eslint",
+                    "status": "unavailable",
+                    "reason": "no local eslint command found",
+                }
+            ]
+        },
         recommended_refactor_queue=[
             {"subsystem": "pipeline", "investigate_now": 0, "investigate_soon": 0, "watch": 0},
             {"subsystem": "other", "investigate_now": 0, "investigate_soon": 1, "watch": 0},
@@ -479,6 +489,8 @@ def test_render_markdown_report_contains_required_sections() -> None:
     assert "Routing pressure" in markdown
     assert "Signal health" in markdown
     assert "Missing signals: coverage" in markdown
+    assert "Tool availability" in markdown
+    assert "js-ts | eslint | unavailable" in markdown
     assert "Agent routing queue" in markdown
     assert "Top hotspots" in markdown
     assert "Dead code candidates" in markdown

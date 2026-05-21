@@ -419,6 +419,36 @@ def _render_tool_summary_lines(tool_summaries: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _render_tool_availability_lines(report: dict[str, Any]) -> list[str]:
+    tools = report.get("diagnostics", {}).get("tools", [])
+    if not tools:
+        tools = [
+            {
+                "language": item.get("language", _split_tool_key(tool_key)[0]),
+                "tool": item.get("tool", _split_tool_key(tool_key)[1]),
+                "status": item.get("status", "available"),
+                "reason": item.get("reason", ""),
+            }
+            for tool_key, item in sorted(report.get("tool_summaries", {}).items())
+        ]
+    lines = [
+        "## Tool availability",
+        "",
+        "| Language | Tool | Status | Reason |",
+        "| --- | --- | --- | --- |",
+    ]
+    if not tools:
+        lines.append("| - | - | unavailable | no tool diagnostics recorded |")
+        return lines
+    for item in tools:
+        reason = str(item.get("reason", "")).replace("|", "\\|") or "-"
+        lines.append(
+            f"| {item.get('language', '-')} | {item.get('tool', '-')} | "
+            f"{item.get('status', 'available')} | {reason} |"
+        )
+    return lines
+
+
 def _coverage_label(coverage: dict[str, Any]) -> str:
     if coverage.get("fraction") is not None:
         return f"{coverage['mode']} {coverage['fraction']:.2f}"
@@ -531,6 +561,8 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     lines.extend(_render_repo_verdict_lines(summary=summary, repo_verdict=repo_verdict))
     lines.extend([""])
     lines.extend(_render_tool_summary_lines(tool_summaries))
+    lines.extend([""])
+    lines.extend(_render_tool_availability_lines(report))
     lines.extend([""])
     lines.extend(
         _render_agent_routing_lines(
