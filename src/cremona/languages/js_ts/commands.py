@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import shlex
+import subprocess
+
+
+@dataclass(frozen=True)
+class OptionalToolCompleted:
+    completed: subprocess.CompletedProcess[str] | None
+    error_reason: str
 
 
 def resolve_optional_tool_command(
@@ -23,6 +31,32 @@ def resolve_optional_tool_command(
         None,
         f"No configured {binary_name}_command and no local node_modules/.bin/{binary_name} found.",
     )
+
+
+def run_optional_tool_command(
+    command: list[str],
+    *,
+    cwd: Path,
+) -> OptionalToolCompleted:
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return OptionalToolCompleted(
+            completed=None,
+            error_reason=f"Configured command not found: {command[0]}",
+        )
+    except OSError as exc:
+        return OptionalToolCompleted(
+            completed=None,
+            error_reason=f"Could not run configured command {command[0]}: {exc}",
+        )
+    return OptionalToolCompleted(completed=completed, error_reason="")
 
 
 def command_error_excerpt(*parts: str, limit: int = 500) -> str:

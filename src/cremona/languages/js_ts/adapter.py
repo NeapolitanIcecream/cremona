@@ -4,7 +4,6 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import subprocess
 from typing import Any
 
 from cremona.core.models import (
@@ -17,7 +16,11 @@ from cremona.languages.base import LanguageScope, LanguageToolResult, ToolTracke
 from cremona.languages.common import collect_files_by_extensions
 from cremona.python_tools.engine import run_command
 
-from .commands import command_error_excerpt, resolve_optional_tool_command
+from .commands import (
+    command_error_excerpt,
+    resolve_optional_tool_command,
+    run_optional_tool_command,
+)
 from .parsers import (
     parse_eslint_complexity_findings,
     parse_js_ts_lizard_findings,
@@ -167,7 +170,7 @@ def _run_eslint_complexity_audit(
                 reason=reason,
             ),
         )
-    completed = subprocess.run(
+    tool_result = run_optional_tool_command(
         [
             *command,
             *file_args,
@@ -184,10 +187,19 @@ def _run_eslint_complexity_audit(
             ),
         ],
         cwd=config.repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
     )
+    if tool_result.completed is None:
+        raw_path.write_text("[]", encoding="utf-8")
+        return (
+            [],
+            ToolAvailability(
+                tool="eslint",
+                language="js-ts",
+                status="error",
+                reason=tool_result.error_reason,
+            ),
+        )
+    completed = tool_result.completed
     raw_path.write_text(completed.stdout or "[]", encoding="utf-8")
     if completed.returncode not in {0, 1}:
         return (
@@ -249,7 +261,7 @@ def _run_knip_dead_code_audit(
                 reason=reason,
             ),
         )
-    completed = subprocess.run(
+    tool_result = run_optional_tool_command(
         [
             *command,
             "--reporter",
@@ -258,10 +270,19 @@ def _run_knip_dead_code_audit(
             "--no-exit-code",
         ],
         cwd=config.repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
     )
+    if tool_result.completed is None:
+        raw_path.write_text("{}", encoding="utf-8")
+        return (
+            [],
+            ToolAvailability(
+                tool="knip",
+                language="js-ts",
+                status="error",
+                reason=tool_result.error_reason,
+            ),
+        )
+    completed = tool_result.completed
     raw_path.write_text(completed.stdout or "{}", encoding="utf-8")
     if completed.returncode != 0:
         return (
