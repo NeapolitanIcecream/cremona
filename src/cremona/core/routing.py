@@ -31,15 +31,35 @@ def infer_subsystem(rel_path: str) -> str:
 
 def hotspot_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
     metrics = item.get("metrics", {})
+    cognitive_complexity = _max_metric(metrics, "cognitive_complexity", "complexity")
+    cyclomatic_complexity = _max_metric(
+        metrics,
+        "cyclomatic_complexity",
+        "ccn",
+        "complexity",
+    )
     return (
         -HOTSPOT_CLASSIFICATION_RANK[item["classification"]],
-        -int(metrics.get("complexipy", {}).get("complexity", 0)),
-        -int(metrics.get("lizard", {}).get("ccn", 0)),
-        -int(metrics.get("lizard", {}).get("nloc", 0)),
-        -int(metrics.get("ruff", {}).get("complexity", 0)),
+        -cognitive_complexity,
+        -cyclomatic_complexity,
+        -_max_metric(metrics, "nloc"),
         item["file"],
         item["symbol"],
     )
+
+
+def _max_metric(metrics_by_tool: Any, *names: str) -> int:
+    if not isinstance(metrics_by_tool, dict):
+        return 0
+    values: list[int] = []
+    for metrics in metrics_by_tool.values():
+        if not isinstance(metrics, dict):
+            continue
+        for name in names:
+            value = metrics.get(name)
+            if isinstance(value, int | float):
+                values.append(int(value))
+    return max(values, default=0)
 
 
 def _unknown_coverage_summary() -> dict[str, Any]:

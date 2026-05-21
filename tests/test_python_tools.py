@@ -30,7 +30,7 @@ def _signal(
     file: str = "pkg/example.py",
     symbol: str = "example",
     severity: Literal["warning", "high", "critical"] = "warning",
-    metrics: dict[str, int] | None = None,
+    metrics: dict[str, int | float] | None = None,
 ) -> audit.HotspotSignal:
     return audit.HotspotSignal(
         tool=tool,

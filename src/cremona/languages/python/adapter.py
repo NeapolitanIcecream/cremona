@@ -7,7 +7,12 @@ import tempfile
 from typing import Any
 
 from cremona.core import routing as _routing
-from cremona.core.models import AuditConfig, HotspotSignal, RefactorAuditRunRequest
+from cremona.core.models import (
+    AuditConfig,
+    HotspotSignal,
+    RefactorAuditRunRequest,
+    ToolAvailability,
+)
 from cremona.languages.base import LanguageScope, LanguageToolResult, ToolTracker
 from cremona.python_tools.engine import (
     ScopeLookup,
@@ -88,6 +93,32 @@ class PythonAuditAdapter:
             language=self.language,
             hotspot_signals=ruff_signals + lizard_signals + complexipy_signals,
             dead_code_candidates=dead_code_candidates,
+            availability=(
+                ToolAvailability(
+                    tool="ruff",
+                    language=self.language,
+                    status="available",
+                    reason=f"scanned {len(scope.files)} files",
+                ),
+                ToolAvailability(
+                    tool="lizard",
+                    language=self.language,
+                    status="available",
+                    reason=f"scanned {len(scope.files)} files",
+                ),
+                ToolAvailability(
+                    tool="complexipy",
+                    language=self.language,
+                    status="available",
+                    reason=f"scanned {len(scope.files)} files",
+                ),
+                ToolAvailability(
+                    tool="vulture",
+                    language=self.language,
+                    status="available",
+                    reason=f"scanned {len(scope.files)} files",
+                ),
+            ),
         )
 
 

@@ -41,6 +41,7 @@ from .core.models import (
     RoutingFileContext,
     ScanReport,
     ScanRequest,
+    ToolAvailability,
     VultureBands,
 )
 from .core.reporting import (
@@ -113,6 +114,7 @@ __all__ = [
     "ScanReport",
     "ScanRequest",
     "ScopeLookup",
+    "ToolAvailability",
     "VultureBands",
     "_set_active_profile",
     "aggregate_hotspots",

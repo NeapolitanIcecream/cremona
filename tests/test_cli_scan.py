@@ -94,12 +94,17 @@ def unused_helper() -> str:
     assert (out_dir / "raw" / "vulture.txt").exists()
 
     payload = json.loads(report_json.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == 3
+    assert payload["schema_version"] == 4
     assert payload["scope"]["file_count"] == 2
     assert set(payload["scope"]["files"]) == {
         "fixture_pkg/__init__.py",
         "fixture_pkg/hotspot.py",
     }
+    assert payload["tool_summaries"]["python/ruff"]["status"] == "available"
+    assert payload["tool_summaries"]["python/lizard"]["status"] == "available"
+    assert all(
+        item["language"] == "python" for item in payload["diagnostics"]["tools"]
+    )
     assert set(payload) >= {
         "schema_version",
         "generated_at",
@@ -267,7 +272,7 @@ targets = ["src"]
     baseline_path = fixture_root / "quality" / "refactor-baseline.json"
     baseline_path.parent.mkdir(parents=True, exist_ok=True)
     baseline_path.write_text(
-        json.dumps({"schema_version": 2, "hotspots": [], "dead_code_candidates": []}),
+        json.dumps({"schema_version": 3, "hotspots": [], "dead_code_candidates": []}),
         encoding="utf-8",
     )
 
@@ -368,7 +373,7 @@ baseline = "quality/refactor-baseline.json"
     assert result.returncode == 0, result.stderr or result.stdout
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
-    assert baseline["schema_version"] == 3
+    assert baseline["schema_version"] == 4
     assert baseline["baseline_diff"]["baseline_available"] is False
 
 

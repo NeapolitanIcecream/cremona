@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 import json
 import os
@@ -48,6 +48,7 @@ from .models import (
     RefactorAuditRunRequest,
     ScanReport,
     ScanRequest,
+    ToolAvailability,
     _AuditReportContext,
 )
 from .reporting import (
@@ -204,6 +205,10 @@ def _has_critical_complexity_signal(
     return False
 
 
+def _tool_key(language: str, tool: str) -> str:
+    return f"{language}/{tool}"
+
+
 def _classify_hotspot(values: list[HotspotSignal], *, config: AuditConfig) -> str:
     distinct_warning_plus = {
         signal.tool for signal in values if SEVERITY_RANK[signal.severity] >= 1
@@ -228,15 +233,17 @@ def _classify_hotspot(values: list[HotspotSignal], *, config: AuditConfig) -> st
 def _hotspot_metrics_by_tool(values: list[HotspotSignal]) -> dict[str, dict[str, int]]:
     metrics_by_tool: dict[str, dict[str, int]] = {}
     for signal in values:
-        existing = metrics_by_tool.setdefault(signal.tool, {})
+        existing = metrics_by_tool.setdefault(_tool_key(signal.language, signal.tool), {})
         for key, value in signal.metrics.items():
-            existing[key] = max(existing.get(key, value), value)
+            metric_value = int(value)
+            existing[key] = max(existing.get(key, metric_value), metric_value)
     return metrics_by_tool
 
 
 def _hotspot_signal_payload(values: list[HotspotSignal]) -> list[dict[str, Any]]:
     return [
         {
+            "language": signal.language,
             "tool": signal.tool,
             "severity": signal.severity,
             "symbol": signal.symbol,
@@ -264,13 +271,14 @@ def _aggregate_hotspot_record(
     line_candidates = [signal.line for signal in values if signal.line is not None]
     return {
         "id": hotspot_id,
+        "language": values[0].language,
         "file": values[0].file,
         "symbol": max((signal.symbol for signal in values), key=len),
         "line": min(line_candidates) if line_candidates else None,
         "classification": _classify_hotspot(values, config=config),
         "subsystem": infer_subsystem(values[0].file),
         "tool_count": len({signal.tool for signal in values}),
-        "tools": sorted({signal.tool for signal in values}),
+        "tools": sorted({_tool_key(signal.language, signal.tool) for signal in values}),
         "metrics": _hotspot_metrics_by_tool(values),
         "signals": _hotspot_signal_payload(values),
     }
@@ -283,7 +291,7 @@ def aggregate_hotspots(
 ) -> list[dict[str, Any]]:
     grouped: dict[str, list[HotspotSignal]] = defaultdict(list)
     for signal in signals:
-        grouped[signal.symbol_key].append(signal)
+        grouped[signal.hotspot_key].append(signal)
 
     hotspots = [
         _aggregate_hotspot_record(
@@ -475,20 +483,10 @@ def _run_audit_tools(
         request=request,
         track_tool=lambda tool_name: _track_tool(timings, tool_name),
     )
-    ruff_signals = [
-        signal for signal in result.hotspot_signals if signal.tool == "ruff"
-    ]
-    lizard_signals = [
-        signal for signal in result.hotspot_signals if signal.tool == "lizard"
-    ]
-    complexipy_signals = [
-        signal for signal in result.hotspot_signals if signal.tool == "complexipy"
-    ]
     return AuditToolRunResult(
-        ruff_signals=ruff_signals,
-        lizard_signals=lizard_signals,
-        complexipy_signals=complexipy_signals,
+        hotspot_signals=result.hotspot_signals,
         dead_code_candidates=result.dead_code_candidates,
+        availability=result.availability,
     )
 
 
@@ -544,14 +542,13 @@ def _build_hotspots_and_tool_summaries(
     config: AuditConfig,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     hotspots = aggregate_hotspots(
-        tool_run.ruff_signals + tool_run.lizard_signals + tool_run.complexipy_signals,
+        tool_run.hotspot_signals,
         config=config,
     )
     tool_summaries = build_tool_summaries(
-        ruff_signals=tool_run.ruff_signals,
-        lizard_signals=tool_run.lizard_signals,
-        complexipy_signals=tool_run.complexipy_signals,
+        hotspot_signals=tool_run.hotspot_signals,
         dead_code_candidates=tool_run.dead_code_candidates,
+        availability=tool_run.availability,
     )
     return hotspots, tool_summaries
 
@@ -694,6 +691,12 @@ def _write_audit_outputs(*, out_dir: Path, report: dict[str, Any]) -> None:
     (out_dir / "report.md").write_text(render_markdown_report(report), encoding="utf-8")
 
 
+def _tool_availability_payload(
+    availability: tuple[ToolAvailability, ...],
+) -> list[dict[str, Any]]:
+    return [asdict(item) for item in availability]
+
+
 def _maybe_update_baseline(
     *,
     request: RefactorAuditRunRequest,
@@ -749,7 +752,10 @@ def run_refactor_audit(
             tool_run=tool_run,
             timings=timings,
         )
-        execution.report["diagnostics"] = {"timings": timings.as_payload()}
+        execution.report["diagnostics"] = {
+            "timings": timings.as_payload(),
+            "tools": _tool_availability_payload(tool_run.availability),
+        }
         _write_audit_outputs(out_dir=resolved_request.out_dir, report=execution.report)
         _maybe_update_baseline(
             request=resolved_request,

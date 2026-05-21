@@ -444,7 +444,10 @@ def parse_ruff_findings(
                 ),
                 line=row,
                 severity=severity,
-                metrics={"complexity": complexity},
+                metrics={
+                    "complexity": complexity,
+                    "cyclomatic_complexity": complexity,
+                },
                 message=message,
             )
         )
@@ -495,6 +498,7 @@ def parse_lizard_findings(
                 severity=severity,
                 metrics={
                     "ccn": ccn,
+                    "cyclomatic_complexity": ccn,
                     "nloc": nloc,
                     "parameter_count": parameter_count,
                     "length": int(row[4]),
@@ -544,7 +548,10 @@ def parse_complexipy_findings(
                 ),
                 line=None,
                 severity=severity,
-                metrics={"complexity": complexity},
+                metrics={
+                    "complexity": complexity,
+                    "cognitive_complexity": complexity,
+                },
                 message=f"cognitive complexity={complexity}",
             )
         )
@@ -583,6 +590,8 @@ def parse_vulture_candidates(
         candidates.append(
             {
                 "id": f"{rel_path}::{kind}::{symbol}",
+                "language": "python",
+                "tool": "vulture",
                 "file": rel_path,
                 "line": line_number,
                 "symbol": symbol,

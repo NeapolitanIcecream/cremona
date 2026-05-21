@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from ..python_tools.engine import ScopeLookup
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 HOTSPOT_CLASSIFICATIONS = ("monitor", "refactor_soon", "refactor_now")
 HOTSPOT_CLASSIFICATION_RANK = {
     "monitor": 1,
@@ -82,6 +82,14 @@ class CoverageConfig:
 
 
 @dataclass(frozen=True)
+class ToolAvailability:
+    tool: str
+    language: str
+    status: str
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class AuditConfig:
     repo_root: Path
     profile: str
@@ -112,13 +120,14 @@ class RefactorAuditRunRequest:
 
 @dataclass(frozen=True)
 class HotspotSignal:
-    tool: Literal["ruff", "lizard", "complexipy"]
+    tool: str
     file: str
     symbol: str
     line: int | None
     severity: Literal["warning", "high", "critical"]
-    metrics: dict[str, int]
+    metrics: dict[str, int | float]
     message: str
+    language: str = "python"
 
     @property
     def symbol_key(self) -> str:
@@ -126,6 +135,10 @@ class HotspotSignal:
         if not cleaned:
             cleaned = "unknown"
         return f"{self.file}::{cleaned}"
+
+    @property
+    def hotspot_key(self) -> str:
+        return f"{self.language}::{self.symbol_key}"
 
 
 @dataclass(frozen=True)
@@ -140,10 +153,9 @@ class AuditScopeState:
 
 @dataclass(frozen=True)
 class AuditToolRunResult:
-    ruff_signals: list[HotspotSignal]
-    lizard_signals: list[HotspotSignal]
-    complexipy_signals: list[HotspotSignal]
+    hotspot_signals: list[HotspotSignal]
     dead_code_candidates: list[dict[str, Any]]
+    availability: tuple[ToolAvailability, ...] = ()
 
 
 @dataclass(frozen=True)

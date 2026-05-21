@@ -25,7 +25,7 @@ audit._set_active_profile(audit.get_profile("generic-python"))
 
 def _partial_scope_baseline_report() -> dict[str, Any]:
     return {
-        "schema_version": 3,
+        "schema_version": 4,
         "scope": make_scope(
             files=["pkg/in_scope.py", "pkg/out_of_scope.py"],
             file_count=2,
@@ -221,7 +221,7 @@ def test_build_baseline_diff_marks_new_hotspots() -> None:
         current_hotspots=current_hotspots,
         current_dead_code_candidates=[],
         baseline_report={
-            "schema_version": 3,
+                "schema_version": 4,
             "hotspots": [],
             "dead_code_candidates": [],
         },
@@ -236,7 +236,7 @@ def test_build_baseline_diff_marks_new_hotspots() -> None:
 
 def test_build_baseline_diff_marks_worsened_hotspots() -> None:
     baseline_report = {
-        "schema_version": 3,
+        "schema_version": 4,
         "hotspots": [
             {
                 "id": "pkg/example.py::branchy",
@@ -278,7 +278,7 @@ def test_build_baseline_diff_marks_worsened_hotspots() -> None:
 
 def test_build_baseline_diff_ignores_same_band_lizard_nloc_growth() -> None:
     baseline_report = {
-        "schema_version": 3,
+        "schema_version": 4,
         "hotspots": [
             {
                 "id": "pkg/example.py::branchy",
@@ -331,7 +331,7 @@ def test_build_baseline_diff_ignores_new_monitor_lizard_nloc_hotspot() -> None:
         current_hotspots=current_hotspots,
         current_dead_code_candidates=[],
         baseline_report={
-            "schema_version": 3,
+                "schema_version": 4,
             "hotspots": [],
             "dead_code_candidates": [],
         },
@@ -346,7 +346,7 @@ def test_build_baseline_diff_ignores_new_monitor_lizard_nloc_hotspot() -> None:
 
 def test_build_baseline_diff_marks_resolved_hotspots() -> None:
     baseline_report = {
-        "schema_version": 3,
+        "schema_version": 4,
         "hotspots": [
             {
                 "id": "pkg/example.py::branchy",
@@ -370,6 +370,47 @@ def test_build_baseline_diff_marks_resolved_hotspots() -> None:
 
     assert diff["resolved"][0]["kind"] == "hotspot"
     assert diff["resolved"][0]["symbol"] == "branchy"
+
+
+def test_build_tool_summaries_distinguishes_language_tool_pairs() -> None:
+    summaries = audit.build_tool_summaries(
+        hotspot_signals=[
+            audit.HotspotSignal(
+                language="python",
+                tool="lizard",
+                file="pkg/example.py",
+                symbol="branchy",
+                line=10,
+                severity="warning",
+                metrics={"cyclomatic_complexity": 16},
+                message="python lizard",
+            ),
+            audit.HotspotSignal(
+                language="js-ts",
+                tool="lizard",
+                file="src/example.ts",
+                symbol="branchy",
+                line=10,
+                severity="critical",
+                metrics={"cyclomatic_complexity": 31},
+                message="js-ts lizard",
+            ),
+        ],
+        dead_code_candidates=[],
+        availability=(
+            audit.ToolAvailability(
+                language="js-ts",
+                tool="eslint",
+                status="unavailable",
+                reason="no local eslint command found",
+            ),
+        ),
+    )
+
+    assert summaries["python/lizard"]["warning"] == 1
+    assert summaries["js-ts/lizard"]["critical"] == 1
+    assert summaries["js-ts/eslint"]["status"] == "unavailable"
+    assert summaries["js-ts/eslint"]["reason"] == "no local eslint command found"
 
 
 
@@ -523,8 +564,8 @@ def test_build_baseline_snapshot_recomputes_summary_and_tool_summaries_after_par
 
     assert snapshot["summary"]["files_scanned"] == 2
     assert snapshot["summary"]["hotspots_total"] == 2
-    assert snapshot["tool_summaries"]["ruff"]["critical"] == 1
-    assert snapshot["tool_summaries"]["complexipy"]["critical"] == 1
+    assert snapshot["tool_summaries"]["python/ruff"]["critical"] == 1
+    assert snapshot["tool_summaries"]["python/complexipy"]["critical"] == 1
     assert snapshot["baseline_diff"]["has_regressions"] is False
 
 

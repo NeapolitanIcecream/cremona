@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from cremona.core.models import HotspotSignal, RefactorAuditRunRequest
+from cremona.core.models import HotspotSignal, RefactorAuditRunRequest, ToolAvailability
 
 ToolTracker = Callable[[str], AbstractContextManager[None]]
 
@@ -19,14 +19,6 @@ class LanguageScope:
     default_scope_files: tuple[str, ...]
     is_partial_scope: bool
     lookup: Any
-
-
-@dataclass(frozen=True)
-class ToolAvailability:
-    tool: str
-    language: str
-    status: str
-    reason: str = ""
 
 
 @dataclass(frozen=True)
