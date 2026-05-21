@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import json
+import re
 from typing import Literal, cast
 
 from cremona.core.models import AuditConfig, HotspotSignal, SEVERITY_RANK
@@ -78,3 +80,73 @@ def parse_js_ts_lizard_findings(
             )
         )
     return findings
+
+
+def parse_eslint_complexity_findings(
+    *,
+    raw_text: str,
+    lookup: JsTsScopeLookup,
+    config: AuditConfig,
+) -> list[HotspotSignal]:
+    findings: list[HotspotSignal] = []
+    payload = json.loads(raw_text or "[]")
+    if not isinstance(payload, list):
+        return findings
+    for file_item in payload:
+        if not isinstance(file_item, dict):
+            continue
+        rel_path = resolve_reported_path(str(file_item.get("filePath", "")), lookup)
+        if rel_path is None:
+            continue
+        messages = file_item.get("messages", [])
+        if not isinstance(messages, list):
+            continue
+        for message_item in messages:
+            if not isinstance(message_item, dict):
+                continue
+            if message_item.get("ruleId") != "complexity":
+                continue
+            message = str(message_item.get("message") or "")
+            complexity = _parse_eslint_complexity(message)
+            if complexity is None:
+                continue
+            severity = config.ruff.classify(complexity)
+            if severity is None:
+                continue
+            line = optional_int(message_item.get("line"))
+            findings.append(
+                HotspotSignal(
+                    language="js-ts",
+                    tool="eslint",
+                    file=rel_path,
+                    symbol=_parse_eslint_symbol(message, line=line),
+                    line=line,
+                    severity=severity,
+                    metrics={
+                        "complexity": complexity,
+                        "cyclomatic_complexity": complexity,
+                    },
+                    message=message,
+                )
+            )
+    return findings
+
+
+def _parse_eslint_complexity(message: str) -> int | None:
+    for pattern in (
+        r"complexity\s+of\s+(?P<value>\d+)",
+        r"complexity[^0-9]+(?P<value>\d+)",
+    ):
+        match = re.search(pattern, message, flags=re.IGNORECASE)
+        if match is not None:
+            return int(match.group("value"))
+    return None
+
+
+def _parse_eslint_symbol(message: str, *, line: int | None) -> str:
+    match = re.search(r"['\"`]([^'\"`]+)['\"`]", message)
+    if match is not None:
+        return match.group(1)
+    if line is not None:
+        return f"line:{line}"
+    return "<unknown>"

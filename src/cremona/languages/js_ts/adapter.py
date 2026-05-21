@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from dataclasses import dataclass
+import json
 from pathlib import Path
+import subprocess
 from typing import Any
 
 from cremona.core.models import (
@@ -15,7 +17,8 @@ from cremona.languages.base import LanguageScope, LanguageToolResult, ToolTracke
 from cremona.languages.common import collect_files_by_extensions
 from cremona.python_tools.engine import run_command
 
-from .parsers import parse_js_ts_lizard_findings
+from .commands import command_error_excerpt, resolve_optional_tool_command
+from .parsers import parse_eslint_complexity_findings, parse_js_ts_lizard_findings
 from .scope import JsTsScopeLookup
 
 JS_TS_EXTENSIONS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
@@ -69,9 +72,16 @@ class JsTsAuditAdapter:
                 lookup=lookup,
                 config=request.config,
             )
+        with tracker("js-ts/eslint"):
+            eslint_signals, eslint_availability = _run_eslint_complexity_audit(
+                file_args=[str(path) for path in scope.files],
+                raw_dir=raw_dir,
+                lookup=lookup,
+                config=request.config,
+            )
         return LanguageToolResult(
             language=self.language,
-            hotspot_signals=lizard_signals,
+            hotspot_signals=lizard_signals + eslint_signals,
             availability=(
                 ToolAvailability(
                     tool="lizard",
@@ -79,6 +89,7 @@ class JsTsAuditAdapter:
                     status="available",
                     reason=f"scanned {len(scope.files)} files",
                 ),
+                eslint_availability,
             ),
         )
 
@@ -117,4 +128,76 @@ def _run_lizard_audit(
         raw_text=completed.stdout,
         lookup=lookup,
         config=config,
+    )
+
+
+def _run_eslint_complexity_audit(
+    *,
+    file_args: list[str],
+    raw_dir: Path,
+    lookup: JsTsScopeLookup,
+    config: AuditConfig,
+) -> tuple[list[HotspotSignal], ToolAvailability]:
+    command, reason = resolve_optional_tool_command(
+        configured_command=config.js_ts.eslint_command,
+        repo_root=config.repo_root,
+        binary_name="eslint",
+    )
+    raw_path = raw_dir / "eslint-js-ts.json"
+    if command is None:
+        raw_path.write_text("[]", encoding="utf-8")
+        return (
+            [],
+            ToolAvailability(
+                tool="eslint",
+                language="js-ts",
+                status="unavailable",
+                reason=reason,
+            ),
+        )
+    completed = subprocess.run(
+        [
+            *command,
+            *file_args,
+            "--format",
+            "json",
+            "--rule",
+            json.dumps(
+                {
+                    "complexity": [
+                        "error",
+                        {"max": config.ruff.warning_min - 1},
+                    ]
+                }
+            ),
+        ],
+        cwd=config.repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    raw_path.write_text(completed.stdout or "[]", encoding="utf-8")
+    if completed.returncode not in {0, 1}:
+        return (
+            [],
+            ToolAvailability(
+                tool="eslint",
+                language="js-ts",
+                status="error",
+                reason=command_error_excerpt(completed.stderr, completed.stdout)
+                or f"ESLint exited with status {completed.returncode}.",
+            ),
+        )
+    return (
+        parse_eslint_complexity_findings(
+            raw_text=completed.stdout,
+            lookup=lookup,
+            config=config,
+        ),
+        ToolAvailability(
+            tool="eslint",
+            language="js-ts",
+            status="available",
+            reason=reason,
+        ),
     )

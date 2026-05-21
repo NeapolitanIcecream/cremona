@@ -1,0 +1,19 @@
+[
+  {
+    "filePath": "src/complex.ts",
+    "messages": [
+      {
+        "ruleId": "complexity",
+        "message": "Function 'complex' has a complexity of 16. Maximum allowed is 10.",
+        "line": 1,
+        "column": 8
+      },
+      {
+        "ruleId": "no-unused-vars",
+        "message": "'unused' is assigned a value but never used.",
+        "line": 2,
+        "column": 7
+      }
+    ]
+  }
+]

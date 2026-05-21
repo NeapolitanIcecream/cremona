@@ -101,7 +101,14 @@ _AUDIT_TIMING_PHASES = (
     "repo_verdict",
     "report_assembly",
 )
-_AUDIT_TIMING_TOOLS = ("ruff", "lizard", "complexipy", "vulture", "js-ts/lizard")
+_AUDIT_TIMING_TOOLS = (
+    "ruff",
+    "lizard",
+    "complexipy",
+    "vulture",
+    "js-ts/lizard",
+    "js-ts/eslint",
+)
 
 
 @dataclass
