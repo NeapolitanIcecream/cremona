@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+import shutil
 import sys
 
 import cremona.scan as audit
@@ -348,3 +349,49 @@ print(Path({str(fixture_path)!r}).read_text(encoding="utf-8"))
         candidate["tool"] == "knip" and candidate["kind"] == "unused_file"
         for candidate in report["dead_code_candidates"]
     )
+
+
+def test_js_ts_fixture_project_end_to_end_scan(tmp_path: Path) -> None:
+    fixture_project = Path(__file__).parent / "fixtures" / "js_ts_project"
+    project_root = tmp_path / "js_ts_project"
+    shutil.copytree(fixture_project, project_root)
+    config = audit.load_audit_config(repo_root=project_root)
+    config = replace(
+        config,
+        js_ts=replace(
+            config.js_ts,
+            eslint_command=f"{sys.executable} {project_root / 'tools' / 'fake-eslint.py'}",
+            knip_command=f"{sys.executable} {project_root / 'tools' / 'fake-knip.py'}",
+            lcov_path=project_root / "coverage" / "lcov.info",
+        ),
+    )
+
+    report = audit.run_scan(
+        audit.ScanRequest(
+            scope_targets=["."],
+            out_dir=tmp_path / "audit-out",
+            baseline_path=tmp_path / "baseline.json",
+            config=config,
+            profile="generic-python",
+            languages=("js-ts",),
+        )
+    )
+
+    assert set(report["scope"]["files"]) >= {
+        "src/complex.ts",
+        "src/component.tsx",
+    }
+    assert any("js-ts/lizard" in hotspot["tools"] for hotspot in report["hotspots"])
+    assert any("js-ts/eslint" in hotspot["tools"] for hotspot in report["hotspots"])
+    assert any(
+        candidate["tool"] == "knip" for candidate in report["dead_code_candidates"]
+    )
+    coverage_by_file = {
+        item["file"]: item["coverage"] for item in report["agent_routing_queue"]
+    }
+    assert coverage_by_file["src/complex.ts"]["mode"] == "line"
+    assert report["tool_summaries"]["js-ts/lizard"]["status"] == "available"
+    assert report["tool_summaries"]["js-ts/eslint"]["status"] == "available"
+    assert report["tool_summaries"]["js-ts/knip"]["status"] == "available"
+    report_md = (tmp_path / "audit-out" / "report.md").read_text(encoding="utf-8")
+    assert "src/complex.ts" in report_md
