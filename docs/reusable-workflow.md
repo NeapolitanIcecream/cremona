@@ -124,6 +124,7 @@ jobs:
 ## Notes
 
 - Keep `quality/refactor-baseline.json` in version control.
-- Use `extra-scan-args` when you need flags such as `--profile`.
+- Use `extra-scan-args` when you need flags such as `--profile` or `--language js-ts`.
+- If you want ESLint or Knip results for JS/TS, install Node dependencies in `setup-command` before the scan. Cremona does not install them for you.
 - The summary is intentionally short. Reviewers can open the uploaded artifact for the full Markdown and JSON reports.
 - The sticky PR comment is also intentionally short. It links reviewers back to the artifact and workflow summary for the full report.

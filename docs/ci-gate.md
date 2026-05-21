@@ -32,6 +32,22 @@ Replace the test command with your repository's normal test entrypoint if needed
 uvx cremona scan --baseline quality/refactor-baseline.json --coverage-json coverage.json --fail-on-regression
 ```
 
+For JS/TS projects, install Node dependencies before the scan if you want ESLint or Knip signals. Cremona does not run `npx`, `npm exec`, or `pnpm exec` unless you configure that command yourself.
+
+Example JS/TS configuration:
+
+```toml
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+
+[tool.cremona.languages.js_ts]
+eslint_command = "./node_modules/.bin/eslint"
+knip_command = "./node_modules/.bin/knip"
+lcov_path = "coverage/lcov.info"
+```
+
+If ESLint or Knip is missing, the scan still completes and the report marks the tool as unavailable. Knip results are review candidates.
+
 ## 4. Upload the report artifact
 
 Upload `output/refactor-audit/` so reviewers can open `report.md` even when the job fails.

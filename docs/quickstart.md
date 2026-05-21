@@ -27,6 +27,26 @@ uvx cremona scan /path/to/repo
 
 If the repository already has a `pyproject.toml` with `[tool.cremona]`, Cremona uses that configuration. Otherwise it uses the built-in `generic-python` defaults.
 
+Python is the default language. To include JavaScript and TypeScript files for a one-off scan, pass `--language` more than once:
+
+```bash
+uvx cremona scan /path/to/repo --language python --language js-ts
+```
+
+To make JS/TS part of the repository configuration:
+
+```toml
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+
+[tool.cremona.languages.js_ts]
+eslint_command = "./node_modules/.bin/eslint"
+knip_command = "./node_modules/.bin/knip"
+lcov_path = "coverage/lcov.info"
+```
+
+`tool.cremona.languages.enabled` is the only language switch. The `languages.js_ts` table configures JS/TS tools and coverage paths; do not put `enabled = true` there.
+
 ## Find the report
 
 By default, Cremona writes these files inside the target repository:
@@ -60,6 +80,8 @@ uv run coverage run -m pytest -q
 uv run coverage json -o coverage.json
 uvx cremona scan /path/to/repo --coverage-json /path/to/repo/coverage.json
 ```
+
+For JS/TS coverage, point `tool.cremona.languages.js_ts.lcov_path` at an LCOV file such as `coverage/lcov.info`. Cremona merges that LCOV data with `--coverage-json` when both are present.
 
 ## Optional: bootstrap a baseline
 
