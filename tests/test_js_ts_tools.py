@@ -9,6 +9,7 @@ from cremona.languages.js_ts import JsTsAuditAdapter
 from cremona.languages.js_ts.parsers import (
     parse_eslint_complexity_findings,
     parse_js_ts_lizard_findings,
+    parse_knip_dead_code_candidates,
 )
 from cremona.languages.js_ts.scope import JsTsScopeLookup
 
@@ -97,6 +98,35 @@ def test_parse_eslint_complexity_findings_maps_json_to_hotspot_signal() -> None:
     assert finding.metrics["cyclomatic_complexity"] == 16
 
 
+def test_parse_knip_dead_code_candidates_maps_supported_issue_types() -> None:
+    fixture_path = Path(__file__).parent / "fixtures" / "knip_report.json"
+    lookup = JsTsScopeLookup(
+        repo_root=fixture_path.parent,
+        allowed_rel_paths=frozenset({"src/complex.ts", "src/unused.ts"}),
+        rel_paths_by_basename={
+            "complex.ts": ("src/complex.ts",),
+            "unused.ts": ("src/unused.ts",),
+        },
+    )
+
+    candidates = parse_knip_dead_code_candidates(
+        raw_text=fixture_path.read_text(encoding="utf-8"),
+        lookup=lookup,
+        config=CONFIG,
+    )
+
+    candidate_ids = {str(candidate["id"]) for candidate in candidates}
+    assert "src/unused.ts::unused_file::src/unused.ts" in candidate_ids
+    assert "src/complex.ts::unused_export::unusedExport" in candidate_ids
+    assert "src/complex.ts::unused_type_export::UnusedType" in candidate_ids
+    assert "src/complex.ts::unused_enum_member::Stale" in candidate_ids
+    assert "src/complex.ts::duplicate_export::Registration" in candidate_ids
+    assert "src/complex.ts::duplicate_export::default" in candidate_ids
+    assert all(candidate["language"] == "js-ts" for candidate in candidates)
+    assert all(candidate["tool"] == "knip" for candidate in candidates)
+    assert all(candidate["classification"] == "review_candidate" for candidate in candidates)
+
+
 def test_run_scan_with_js_ts_language_scans_typescript_scope(
     tmp_path: Path,
 ) -> None:
@@ -130,6 +160,7 @@ def test_run_scan_with_js_ts_language_scans_typescript_scope(
     assert report["tool_summaries"]["js-ts/lizard"]["status"] == "available"
     assert report["tool_summaries"]["js-ts/eslint"]["status"] == "unavailable"
     assert "node_modules/.bin/eslint" in report["tool_summaries"]["js-ts/eslint"]["reason"]
+    assert report["tool_summaries"]["js-ts/knip"]["status"] == "disabled"
     assert any(
         hotspot["language"] == "js-ts" and "js-ts/lizard" in hotspot["tools"]
         for hotspot in report["hotspots"]
@@ -241,3 +272,79 @@ raise SystemExit(2)
     eslint_summary = report["tool_summaries"]["js-ts/eslint"]
     assert eslint_summary["status"] == "error"
     assert "eslint config error" in eslint_summary["reason"]
+
+
+def test_js_ts_scan_reports_knip_unavailable_when_package_has_no_command(
+    tmp_path: Path,
+) -> None:
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "complex.ts").write_text(
+        "export function complex() { return 1; }\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
+    config = audit.load_audit_config(repo_root=tmp_path)
+
+    report = audit.run_scan(
+        audit.ScanRequest(
+            scope_targets=["src"],
+            out_dir=tmp_path / "audit-out",
+            baseline_path=tmp_path / "baseline.json",
+            config=config,
+            profile="generic-python",
+            languages=("js-ts",),
+        )
+    )
+
+    assert report["tool_summaries"]["js-ts/knip"]["status"] == "unavailable"
+    assert "node_modules/.bin/knip" in report["tool_summaries"]["js-ts/knip"]["reason"]
+
+
+def test_configured_knip_command_contributes_review_candidates(tmp_path: Path) -> None:
+    source_dir = tmp_path / "src"
+    source_dir.mkdir()
+    (source_dir / "complex.ts").write_text(
+        "export function complex() { return 1; }\n",
+        encoding="utf-8",
+    )
+    (source_dir / "unused.ts").write_text("export const unused = 1;\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
+    fake_knip = tmp_path / "fake-knip.py"
+    fixture_path = Path(__file__).parent / "fixtures" / "knip_report.json"
+    fake_knip.write_text(
+        f"""
+from __future__ import annotations
+
+from pathlib import Path
+
+print(Path({str(fixture_path)!r}).read_text(encoding="utf-8"))
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    config = audit.load_audit_config(repo_root=tmp_path)
+    config = replace(
+        config,
+        js_ts=replace(
+            config.js_ts,
+            knip_command=f"{sys.executable} {fake_knip}",
+        ),
+    )
+
+    report = audit.run_scan(
+        audit.ScanRequest(
+            scope_targets=["src"],
+            out_dir=tmp_path / "audit-out",
+            baseline_path=tmp_path / "baseline.json",
+            config=config,
+            profile="generic-python",
+            languages=("js-ts",),
+        )
+    )
+
+    assert report["tool_summaries"]["js-ts/knip"]["status"] == "available"
+    assert any(
+        candidate["tool"] == "knip" and candidate["kind"] == "unused_file"
+        for candidate in report["dead_code_candidates"]
+    )

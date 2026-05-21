@@ -18,7 +18,11 @@ from cremona.languages.common import collect_files_by_extensions
 from cremona.python_tools.engine import run_command
 
 from .commands import command_error_excerpt, resolve_optional_tool_command
-from .parsers import parse_eslint_complexity_findings, parse_js_ts_lizard_findings
+from .parsers import (
+    parse_eslint_complexity_findings,
+    parse_js_ts_lizard_findings,
+    parse_knip_dead_code_candidates,
+)
 from .scope import JsTsScopeLookup
 
 JS_TS_EXTENSIONS = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
@@ -79,9 +83,16 @@ class JsTsAuditAdapter:
                 lookup=lookup,
                 config=request.config,
             )
+        with tracker("js-ts/knip"):
+            knip_candidates, knip_availability = _run_knip_dead_code_audit(
+                raw_dir=raw_dir,
+                lookup=lookup,
+                config=request.config,
+            )
         return LanguageToolResult(
             language=self.language,
             hotspot_signals=lizard_signals + eslint_signals,
+            dead_code_candidates=knip_candidates,
             availability=(
                 ToolAvailability(
                     tool="lizard",
@@ -90,6 +101,7 @@ class JsTsAuditAdapter:
                     reason=f"scanned {len(scope.files)} files",
                 ),
                 eslint_availability,
+                knip_availability,
             ),
         )
 
@@ -196,6 +208,80 @@ def _run_eslint_complexity_audit(
         ),
         ToolAvailability(
             tool="eslint",
+            language="js-ts",
+            status="available",
+            reason=reason,
+        ),
+    )
+
+
+def _run_knip_dead_code_audit(
+    *,
+    raw_dir: Path,
+    lookup: JsTsScopeLookup,
+    config: AuditConfig,
+) -> tuple[list[dict[str, Any]], ToolAvailability]:
+    raw_path = raw_dir / "knip-js-ts.json"
+    if not (config.repo_root / "package.json").exists():
+        raw_path.write_text("{}", encoding="utf-8")
+        return (
+            [],
+            ToolAvailability(
+                tool="knip",
+                language="js-ts",
+                status="disabled",
+                reason="package.json not found.",
+            ),
+        )
+    command, reason = resolve_optional_tool_command(
+        configured_command=config.js_ts.knip_command,
+        repo_root=config.repo_root,
+        binary_name="knip",
+    )
+    if command is None:
+        raw_path.write_text("{}", encoding="utf-8")
+        return (
+            [],
+            ToolAvailability(
+                tool="knip",
+                language="js-ts",
+                status="unavailable",
+                reason=reason,
+            ),
+        )
+    completed = subprocess.run(
+        [
+            *command,
+            "--reporter",
+            "json",
+            "--no-progress",
+            "--no-exit-code",
+        ],
+        cwd=config.repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    raw_path.write_text(completed.stdout or "{}", encoding="utf-8")
+    if completed.returncode != 0:
+        return (
+            [],
+            ToolAvailability(
+                tool="knip",
+                language="js-ts",
+                status="error",
+                reason=command_error_excerpt(completed.stderr, completed.stdout)
+                or f"Knip exited with status {completed.returncode}.",
+            ),
+        )
+    return (
+        parse_knip_dead_code_candidates(
+            raw_text=completed.stdout,
+            lookup=lookup,
+            config=config,
+        ),
+        ToolAvailability(
+            tool="knip",
             language="js-ts",
             status="available",
             reason=reason,

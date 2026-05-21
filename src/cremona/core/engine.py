@@ -108,6 +108,7 @@ _AUDIT_TIMING_TOOLS = (
     "vulture",
     "js-ts/lizard",
     "js-ts/eslint",
+    "js-ts/knip",
 )
 
 

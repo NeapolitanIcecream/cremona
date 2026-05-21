@@ -6,6 +6,7 @@ import re
 from typing import Literal, cast
 
 from cremona.core.models import AuditConfig, HotspotSignal, SEVERITY_RANK
+from cremona.core.routing import infer_subsystem
 from cremona.python_tools.engine import optional_int
 
 from .scope import JsTsScopeLookup, resolve_reported_path
@@ -150,3 +151,107 @@ def _parse_eslint_symbol(message: str, *, line: int | None) -> str:
     if line is not None:
         return f"line:{line}"
     return "<unknown>"
+
+
+_KNIP_ISSUE_KINDS = {
+    "exports": "unused_export",
+    "types": "unused_type_export",
+    "nsExports": "unused_namespace_export",
+    "nsTypes": "unused_namespace_type_export",
+    "enumMembers": "unused_enum_member",
+    "namespaceMembers": "unused_namespace_member",
+    "duplicates": "duplicate_export",
+}
+
+
+def parse_knip_dead_code_candidates(
+    *,
+    raw_text: str,
+    lookup: JsTsScopeLookup,
+    config: AuditConfig,
+) -> list[dict[str, object]]:
+    candidates: list[dict[str, object]] = []
+    payload = json.loads(raw_text or "{}")
+    if not isinstance(payload, dict):
+        return candidates
+    files = payload.get("files", [])
+    if isinstance(files, list):
+        for item in files:
+            rel_path = resolve_reported_path(str(item), lookup)
+            if rel_path is None:
+                continue
+            candidates.append(
+                _knip_candidate(
+                    rel_path=rel_path,
+                    kind="unused_file",
+                    symbol=rel_path,
+                    line=None,
+                    config=config,
+                )
+            )
+    issues = payload.get("issues", [])
+    if not isinstance(issues, list):
+        return sorted(candidates, key=_knip_candidate_sort_key)
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        rel_path = resolve_reported_path(str(issue.get("file", "")), lookup)
+        if rel_path is None:
+            continue
+        for issue_key, kind in _KNIP_ISSUE_KINDS.items():
+            raw_items = issue.get(issue_key, [])
+            if not isinstance(raw_items, list):
+                continue
+            for raw_item in raw_items:
+                parsed = _parse_knip_issue_item(raw_item)
+                if parsed is None:
+                    continue
+                symbol, line = parsed
+                candidates.append(
+                    _knip_candidate(
+                        rel_path=rel_path,
+                        kind=kind,
+                        symbol=symbol,
+                        line=line,
+                        config=config,
+                    )
+                )
+    return sorted(candidates, key=_knip_candidate_sort_key)
+
+
+def _parse_knip_issue_item(raw_item: object) -> tuple[str, int | None] | None:
+    if isinstance(raw_item, str):
+        return (raw_item, None)
+    if not isinstance(raw_item, dict):
+        return None
+    symbol = str(raw_item.get("name") or raw_item.get("namespace") or "").strip()
+    if not symbol:
+        return None
+    return (symbol, optional_int(raw_item.get("line")))
+
+
+def _knip_candidate(
+    *,
+    rel_path: str,
+    kind: str,
+    symbol: str,
+    line: int | None,
+    config: AuditConfig,
+) -> dict[str, object]:
+    return {
+        "id": f"{rel_path}::{kind}::{symbol}",
+        "language": "js-ts",
+        "tool": "knip",
+        "file": rel_path,
+        "line": line,
+        "symbol": symbol,
+        "kind": kind,
+        "confidence": config.vulture.review_candidate_min,
+        "classification": "review_candidate",
+        "subsystem": infer_subsystem(rel_path),
+        "size": None,
+    }
+
+
+def _knip_candidate_sort_key(item: dict[str, object]) -> tuple[object, ...]:
+    return (str(item["file"]), str(item["kind"]), str(item["symbol"]))
