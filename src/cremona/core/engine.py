@@ -9,17 +9,13 @@ import json
 import os
 from pathlib import Path
 import time
-from typing import Any, Callable, Iterable, Iterator, Mapping, cast
+from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from ..languages import LanguageScope, build_language_registry
+from ..languages.js_ts import JsTsAuditAdapter
 from ..languages.python import PythonAuditAdapter
 from ..profiles import Profile, get_profile
-from ..python_tools.engine import (
-    ScopeLookup,
-    optional_int,
-    relative_path,
-    run_command,
-)
+from ..python_tools.engine import optional_int, relative_path, run_command
 from . import routing as _routing
 from .config import load_audit_config
 from .history import (
@@ -77,7 +73,15 @@ DEFAULT_PROFILE = _routing.DEFAULT_PROFILE
 empty_routing_signals = _routing.empty_routing_signals
 QUEUE_ORDER = _routing.QUEUE_ORDER
 _ACTIVE_PROFILE = _routing.get_active_profile()
-_LANGUAGE_REGISTRY = build_language_registry([PythonAuditAdapter()])
+
+
+def _language_registry(config: AuditConfig):
+    return build_language_registry(
+        [
+            PythonAuditAdapter(),
+            JsTsAuditAdapter(default_extensions=config.js_ts.extensions),
+        ]
+    )
 
 
 @dataclass(frozen=True)
@@ -97,7 +101,7 @@ _AUDIT_TIMING_PHASES = (
     "repo_verdict",
     "report_assembly",
 )
-_AUDIT_TIMING_TOOLS = ("ruff", "lizard", "complexipy", "vulture")
+_AUDIT_TIMING_TOOLS = ("ruff", "lizard", "complexipy", "vulture", "js-ts/lizard")
 
 
 @dataclass
@@ -411,25 +415,57 @@ def _coerce_refactor_audit_run_request(
 
 
 def _prepare_audit_scope(request: RefactorAuditRunRequest) -> AuditScopeState:
-    adapter = _LANGUAGE_REGISTRY.get("python")
-    files = adapter.collect_files(
-        repo_root=request.config.repo_root,
-        targets=request.scope_targets,
-        exclude_patterns=request.config.exclude,
-    )
-    default_scope_files = adapter.collect_files(
-        repo_root=request.config.repo_root,
-        targets=list(request.config.targets),
-        exclude_patterns=request.config.exclude,
-    )
-    if not files:
-        raise RuntimeError("No Python files matched the requested scope.")
-    lookup = cast(
-        ScopeLookup,
-        adapter.build_lookup(
+    adapters = _language_registry(request.config).resolve(request.config.languages.enabled)
+    files: list[Path] = []
+    default_scope_files: list[Path] = []
+    language_scopes: list[LanguageScope] = []
+    first_lookup: Any = None
+    for adapter in adapters:
+        language_files = adapter.collect_files(
             repo_root=request.config.repo_root,
-            files=files,
-        ),
+            targets=request.scope_targets,
+            exclude_patterns=request.config.exclude,
+        )
+        language_default_files = adapter.collect_files(
+            repo_root=request.config.repo_root,
+            targets=list(request.config.targets),
+            exclude_patterns=request.config.exclude,
+        )
+        if not language_files:
+            continue
+        lookup = adapter.build_lookup(
+            repo_root=request.config.repo_root,
+            files=language_files,
+        )
+        current_language_files = [
+            relative_path(path, request.config.repo_root) for path in language_files
+        ]
+        default_language_file_set = {
+            relative_path(path, request.config.repo_root)
+            for path in language_default_files
+        }
+        language_scopes.append(
+            LanguageScope(
+                language=adapter.language,
+                files=language_files,
+                current_scope_files=current_language_files,
+                default_scope_files=tuple(sorted(default_language_file_set)),
+                is_partial_scope=set(current_language_files)
+                != default_language_file_set,
+                lookup=lookup,
+            )
+        )
+        if first_lookup is None:
+            first_lookup = lookup
+        files.extend(language_files)
+        default_scope_files.extend(language_default_files)
+    if not files:
+        enabled = ", ".join(request.config.languages.enabled)
+        raise RuntimeError(f"No files matched the requested scope for: {enabled}.")
+    files = sorted(files, key=lambda path: relative_path(path, request.config.repo_root))
+    default_scope_files = sorted(
+        default_scope_files,
+        key=lambda path: relative_path(path, request.config.repo_root),
     )
     request.out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = request.out_dir / "raw"
@@ -445,8 +481,9 @@ def _prepare_audit_scope(request: RefactorAuditRunRequest) -> AuditScopeState:
         current_scope_files=current_scope_files,
         default_scope_files=tuple(sorted(full_scope_file_set)),
         is_partial_scope=set(current_scope_files) != full_scope_file_set,
-        lookup=lookup,
+        lookup=first_lookup,
         raw_dir=raw_dir,
+        language_scopes=tuple(language_scopes),
     )
 
 
@@ -470,24 +507,34 @@ def _run_audit_tools(
     *,
     timings: _TimingDiagnostics | None = None,
 ) -> AuditToolRunResult:
-    adapter = _LANGUAGE_REGISTRY.get("python")
-    language_scope = LanguageScope(
-        language=adapter.language,
-        files=scope_state.files,
-        current_scope_files=scope_state.current_scope_files,
-        default_scope_files=scope_state.default_scope_files,
-        is_partial_scope=scope_state.is_partial_scope,
-        lookup=scope_state.lookup,
+    registry = _language_registry(request.config)
+    hotspot_signals: list[HotspotSignal] = []
+    dead_code_candidates: list[dict[str, Any]] = []
+    availability: list[ToolAvailability] = []
+    language_scopes = scope_state.language_scopes or (
+        LanguageScope(
+            language="python",
+            files=scope_state.files,
+            current_scope_files=scope_state.current_scope_files,
+            default_scope_files=scope_state.default_scope_files,
+            is_partial_scope=scope_state.is_partial_scope,
+            lookup=scope_state.lookup,
+        ),
     )
-    result = adapter.run_tools(
-        scope=language_scope,
-        request=request,
-        track_tool=lambda tool_name: _track_tool(timings, tool_name),
-    )
+    for language_scope in language_scopes:
+        adapter = registry.get(language_scope.language)
+        result = adapter.run_tools(
+            scope=language_scope,
+            request=request,
+            track_tool=lambda tool_name: _track_tool(timings, tool_name),
+        )
+        hotspot_signals.extend(result.hotspot_signals)
+        dead_code_candidates.extend(result.dead_code_candidates)
+        availability.extend(result.availability)
     return AuditToolRunResult(
-        hotspot_signals=result.hotspot_signals,
-        dead_code_candidates=result.dead_code_candidates,
-        availability=result.availability,
+        hotspot_signals=hotspot_signals,
+        dead_code_candidates=dead_code_candidates,
+        availability=tuple(availability),
     )
 
 

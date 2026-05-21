@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any, Callable, Literal
 
 if TYPE_CHECKING:
     from ..profiles import Profile
-    from ..python_tools.engine import ScopeLookup
 
 
 SCHEMA_VERSION = 4
@@ -162,8 +161,9 @@ class AuditScopeState:
     current_scope_files: list[str]
     default_scope_files: tuple[str, ...]
     is_partial_scope: bool
-    lookup: ScopeLookup
+    lookup: Any
     raw_dir: Path
+    language_scopes: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
