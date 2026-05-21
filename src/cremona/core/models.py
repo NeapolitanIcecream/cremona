@@ -82,6 +82,19 @@ class CoverageConfig:
 
 
 @dataclass(frozen=True)
+class LanguagesConfig:
+    enabled: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class JavaScriptTypeScriptConfig:
+    extensions: tuple[str, ...]
+    eslint_command: str
+    knip_command: str
+    lcov_path: Path | None
+
+
+@dataclass(frozen=True)
 class ToolAvailability:
     tool: str
     language: str
@@ -104,6 +117,8 @@ class AuditConfig:
     vulture: VultureBands
     history: HistoryConfig
     coverage: CoverageConfig
+    languages: LanguagesConfig
+    js_ts: JavaScriptTypeScriptConfig
 
 
 @dataclass(frozen=True)
@@ -202,6 +217,7 @@ class ScanRequest:
     fail_on_regression: bool = False
     lookback_days: int | None = None
     coverage_json: Path | None = None
+    languages: tuple[str, ...] | None = None
     config: AuditConfig | None = None
     profile: str | Profile | None = None
 

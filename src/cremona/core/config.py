@@ -10,12 +10,15 @@ from .models import (
     AuditConfig,
     CoverageConfig,
     HistoryConfig,
+    JavaScriptTypeScriptConfig,
+    LanguagesConfig,
     LizardBands,
     MetricBands,
     VultureBands,
 )
 
 REPO_ROOT = Path.cwd()
+SUPPORTED_LANGUAGES = ("python", "js-ts")
 
 
 def load_audit_config(*, repo_root: Path = REPO_ROOT) -> AuditConfig:
@@ -90,6 +93,24 @@ def _default_config_data() -> dict[str, Any]:
         "coverage": {
             "coverage_json": "",
         },
+        "languages": {
+            "enabled": ["python"],
+            "js_ts": {
+                "extensions": [
+                    ".js",
+                    ".jsx",
+                    ".mjs",
+                    ".cjs",
+                    ".ts",
+                    ".tsx",
+                    ".mts",
+                    ".cts",
+                ],
+                "eslint_command": "",
+                "knip_command": "",
+                "lcov_path": "",
+            },
+        },
     }
 
 
@@ -111,9 +132,10 @@ def _merge_cremona_config(
     }
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(config_data.get(key), dict):
-            merged = dict(config_data[key])
-            merged.update(value)
-            config_data[key] = merged
+            config_data[key] = _merge_cremona_config(
+                defaults=config_data[key],
+                overrides=value,
+            )
             continue
         config_data[key] = value
     return config_data
@@ -195,6 +217,11 @@ def _build_audit_config(
                 coverage_data=config_data["coverage"],
             )
         ),
+        languages=_languages_config(config_data["languages"]),
+        js_ts=_js_ts_config(
+            repo_root=repo_root,
+            languages_data=config_data["languages"],
+        ),
     )
 
 
@@ -217,6 +244,44 @@ def _resolve_coverage_json(
     if not coverage_json:
         return None
     return resolve_repo_path(repo_root, coverage_json)
+
+
+def _languages_config(languages_data: Mapping[str, Any]) -> LanguagesConfig:
+    raw_enabled = languages_data.get("enabled", ("python",))
+    if isinstance(raw_enabled, str):
+        enabled = (raw_enabled,)
+    else:
+        enabled = tuple(str(item) for item in raw_enabled)
+    unknown = sorted(set(enabled) - set(SUPPORTED_LANGUAGES))
+    if unknown:
+        supported = ", ".join(SUPPORTED_LANGUAGES)
+        raise ValueError(
+            f"Unsupported audit language(s): {', '.join(unknown)}. "
+            f"Supported languages: {supported}."
+        )
+    return LanguagesConfig(enabled=enabled)
+
+
+def _js_ts_config(
+    *,
+    repo_root: Path,
+    languages_data: Mapping[str, Any],
+) -> JavaScriptTypeScriptConfig:
+    js_ts_data = languages_data.get("js_ts", {})
+    if not isinstance(js_ts_data, Mapping):
+        raise ValueError("tool.cremona.languages.js_ts must be a table.")
+    if "enabled" in js_ts_data:
+        raise ValueError(
+            "tool.cremona.languages.js_ts.enabled is not supported. "
+            "Use tool.cremona.languages.enabled instead."
+        )
+    lcov_path = str(js_ts_data.get("lcov_path") or "").strip()
+    return JavaScriptTypeScriptConfig(
+        extensions=tuple(str(item) for item in js_ts_data["extensions"]),
+        eslint_command=str(js_ts_data.get("eslint_command") or ""),
+        knip_command=str(js_ts_data.get("knip_command") or ""),
+        lcov_path=resolve_repo_path(repo_root, lcov_path) if lcov_path else None,
+    )
 
 
 def resolve_repo_path(repo_root: Path, value: str) -> Path:

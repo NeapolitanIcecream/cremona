@@ -45,6 +45,7 @@ from .models import (
     AuditScopeState,
     AuditToolRunResult,
     HotspotSignal,
+    LanguagesConfig,
     RefactorAuditRunRequest,
     ScanReport,
     ScanRequest,
@@ -794,6 +795,12 @@ def run_scan(request: ScanRequest) -> ScanReport:
     profile = request.profile or config.profile
     profile_name = profile.name if isinstance(profile, Profile) else str(profile)
     get_profile(profile_name, config.profile_registry)
+    enabled_languages = (
+        request.languages if request.languages is not None else config.languages.enabled
+    )
+    unknown_languages = sorted(set(enabled_languages) - {"python", "js-ts"})
+    if unknown_languages:
+        raise ValueError(f"Unknown audit language: {', '.join(unknown_languages)}")
     resolved_config = AuditConfig(
         repo_root=config.repo_root,
         profile=profile_name,
@@ -808,6 +815,8 @@ def run_scan(request: ScanRequest) -> ScanReport:
         vulture=config.vulture,
         history=config.history,
         coverage=config.coverage,
+        languages=LanguagesConfig(enabled=tuple(enabled_languages)),
+        js_ts=config.js_ts,
     )
     internal_request = RefactorAuditRunRequest(
         scope_targets=request.scope_targets,
@@ -867,6 +876,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional coverage.py JSON report for routing risk scoring.",
     )
     parser.add_argument(
+        "--language",
+        action="append",
+        choices=("python", "js-ts"),
+        help=(
+            "Audit language to enable. Repeatable. Defaults to "
+            "tool.cremona.languages.enabled."
+        ),
+    )
+    parser.add_argument(
         "--profile",
         help=(
             "Profile name. Defaults to tool.cremona.profile or generic-python. "
@@ -905,6 +923,7 @@ def main(argv: list[str] | None = None) -> int:
             fail_on_regression=bool(args.fail_on_regression),
             lookback_days=lookback_days,
             coverage_json=coverage_json,
+            languages=tuple(args.language) if args.language is not None else None,
             config=config,
             profile=args.profile or config.profile,
         )

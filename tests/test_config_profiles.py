@@ -132,6 +132,104 @@ def test_load_audit_config_uses_bootstrap_history_defaults(tmp_path: Path) -> No
     assert CONFIG.history.min_shared_commits == config.history.min_shared_commits
 
 
+def test_load_audit_config_defaults_to_python_language(tmp_path: Path) -> None:
+    config = audit.load_audit_config(repo_root=tmp_path)
+
+    assert config.languages.enabled == ("python",)
+    assert config.js_ts.extensions == (
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".mts",
+        ".cts",
+    )
+    assert config.js_ts.eslint_command == ""
+    assert config.js_ts.knip_command == ""
+    assert config.js_ts.lcov_path is None
+
+
+def test_load_audit_config_accepts_js_ts_language_and_partial_tool_override(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        """
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+
+[tool.cremona.languages.js_ts]
+eslint_command = "pnpm exec eslint"
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    config = audit.load_audit_config(repo_root=tmp_path)
+
+    assert config.languages.enabled == ("python", "js-ts")
+    assert config.js_ts.extensions == (
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".tsx",
+        ".mts",
+        ".cts",
+    )
+    assert config.js_ts.eslint_command == "pnpm exec eslint"
+    assert config.js_ts.knip_command == ""
+
+
+def test_load_audit_config_rejects_unknown_language(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        """
+[tool.cremona.languages]
+enabled = ["python", "ruby"]
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    try:
+        audit.load_audit_config(repo_root=tmp_path)
+    except ValueError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("Expected unknown audit language to be rejected")
+
+    assert "Unsupported audit language(s): ruby" in message
+    assert "python, js-ts" in message
+
+
+def test_load_audit_config_rejects_deprecated_js_ts_enabled_flag(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        """
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+
+[tool.cremona.languages.js_ts]
+enabled = true
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    try:
+        audit.load_audit_config(repo_root=tmp_path)
+    except ValueError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("Expected deprecated JS/TS enabled flag to be rejected")
+
+    assert "tool.cremona.languages.js_ts.enabled is not supported" in message
+    assert "tool.cremona.languages.enabled" in message
+
+
 
 def test_load_audit_config_merges_partial_nested_overrides(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(

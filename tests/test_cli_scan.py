@@ -219,6 +219,52 @@ baseline = "quality/refactor-baseline.json"
     assert baseline["baseline_diff"]["has_regressions"] is False
 
 
+def test_refactor_audit_cli_language_override_replaces_repo_config(
+    tmp_path: Path,
+) -> None:
+    fixture_root = tmp_path / "fixture_project"
+    fixture_root.mkdir()
+    source_dir = fixture_root / "src"
+    source_dir.mkdir()
+    (source_dir / "hotspot.py").write_text("def example() -> int:\n    return 1\n", encoding="utf-8")
+    (source_dir / "ignored.ts").write_text("export const ignored = 1;\n", encoding="utf-8")
+    (fixture_root / "pyproject.toml").write_text(
+        """
+[tool.cremona]
+targets = ["src"]
+
+[tool.cremona.languages]
+enabled = ["python", "js-ts"]
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "audit-out"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "cremona.cli",
+            "scan",
+            "--language",
+            "python",
+            "--out-dir",
+            str(out_dir),
+        ],
+        cwd=fixture_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr or result.stdout
+
+    report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    assert report["scope"]["files"] == ["src/hotspot.py"]
+    assert report["tool_summaries"]["python/ruff"]["status"] == "available"
+
+
 
 def test_refactor_audit_cli_rejects_legacy_baseline_schema(tmp_path: Path) -> None:
     fixture_root = tmp_path / "fixture_project"
